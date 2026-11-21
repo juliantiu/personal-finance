@@ -81,6 +81,11 @@
         </MudPaper>
 
         <MudPaper Outlined="true" Class="pa-4 mt-4">
+            <MudText Typo="Typo.h6" HtmlTag="h2">Budget periods</MudText>
+            <MudButton Href="@($"/budget-profiles/{ProfileId}/first-period-choices")" Variant="Variant.Text" Color="Color.Primary" Class="mt-2">Review first-period choices</MudButton>
+        </MudPaper>
+
+        <MudPaper Outlined="true" Class="pa-4 mt-4">
             <MudText Typo="Typo.h6" HtmlTag="h2">Categories</MudText>
             <ul aria-label="Profile categories">
                 @foreach (var category in _profile.Categories)

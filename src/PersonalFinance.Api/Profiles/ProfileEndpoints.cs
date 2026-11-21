@@ -15,6 +15,7 @@ public static class ProfileEndpoints
         endpoints.MapPost("/api/budget-profiles/{profileId:guid}/participants", GrantParticipantAsync);
         endpoints.MapDelete("/api/budget-profiles/{profileId:guid}/participants", RemoveParticipantAsync);
         endpoints.MapGet("/api/budget-profiles/{profileId:guid}/currency-settings", GetCurrencySettingsAsync);
+        endpoints.MapGet("/api/budget-profiles/{profileId:guid}/first-period-choices", GetFirstPeriodChoicesAsync);
         endpoints.MapGet("/api/budget-profiles/{profileId:guid}/categories", GetCategoriesAsync);
         endpoints.MapPost("/api/budget-profiles/{profileId:guid}/categories", CreateCategoryAsync);
         endpoints.MapPut("/api/budget-profiles/{profileId:guid}/categories/{categoryId:guid}", UpdateCategoryAsync);
@@ -114,6 +115,26 @@ public static class ProfileEndpoints
         catch (UnauthenticatedAccountException)
         {
             return Results.Problem(statusCode: StatusCodes.Status401Unauthorized, title: "Sign in to access this budget profile.");
+        }
+    }
+
+    private static async Task<IResult> GetFirstPeriodChoicesAsync(Guid profileId, IMediator mediator, HttpContext context,
+        CancellationToken cancellationToken)
+    {
+        context.Response.Headers.CacheControl = "no-store";
+        try
+        {
+            var choices = await mediator.Send(new GetFirstPeriodChoicesQuery(profileId), cancellationToken);
+            if (choices is null) return Results.NotFound();
+            return Results.Ok(new FirstPeriodChoicesResponse(choices.ProfileId, choices.Role, choices.MainCurrency,
+                choices.Categories.Select(category => new FirstPeriodCategoryChoiceResponse(category.Id, category.Name,
+                    category.Kind, category.Subcategories.Select(subcategory =>
+                        new FirstPeriodSubcategoryChoiceResponse(subcategory.Id, subcategory.Name)).ToArray())).ToArray()));
+        }
+        catch (UnauthenticatedAccountException)
+        {
+            return Results.Problem(statusCode: StatusCodes.Status401Unauthorized,
+                title: "Sign in to review first-period choices.");
         }
     }
 

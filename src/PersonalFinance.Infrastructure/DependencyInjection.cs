@@ -60,6 +60,7 @@ public static class DependencyInjection
         services.AddScoped<IProfileAccessGrantStore, EfProfileAccessGrantStore>();
         services.AddScoped<IProfileAccessRemovalStore, EfProfileAccessRemovalStore>();
         services.AddScoped<IProfileCurrencySettingsReader, EfProfileCurrencySettingsReader>();
+        services.AddScoped<IFirstPeriodChoicesReader, EfFirstPeriodChoicesReader>();
         services.AddScoped<IProfileCategoriesReader, EfProfileCategoriesReader>();
         services.AddScoped<IProfileCreationStore, EfProfileCreationStore>();
         services.AddScoped<IProfileCategoryWriter, EfProfileCategoryWriter>();

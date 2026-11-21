@@ -12,6 +12,59 @@ namespace PersonalFinance.EndToEndTests;
 public sealed class ProfileCategoriesBrowserTests
 {
     [Fact]
+    public async Task Profile_link_opens_first_period_choices_with_only_active_items_and_main_currency()
+    {
+        await using var browser = await BrowserSession.StartAsync();
+        Guid accountId;
+        using (var scope = browser.Api.Services.CreateScope())
+        {
+            var manager = scope.ServiceProvider.GetRequiredService<UserManager<AccountIdentityUser>>();
+            var account = new AccountIdentityUser { UserName = "first-period@example.test", Email = "first-period@example.test", EmailConfirmed = true };
+            Assert.True((await manager.CreateAsync(account, "abcdefghijkl")).Succeeded);
+            accountId = account.Id;
+        }
+        var profileId = Guid.NewGuid();
+        var activeCategoryId = Guid.NewGuid();
+        var stoppedCategoryId = Guid.NewGuid();
+        var activeSubcategoryId = Guid.NewGuid();
+        var stoppedSubcategoryId = Guid.NewGuid();
+        await browser.Api.WithDatabaseAsync(async db =>
+        {
+            db.BudgetProfiles.Add(new BudgetProfileRecord { Id = profileId, OwnerAccountId = accountId, Name = "First period", MainCurrencyCode = "GBP" });
+            db.Categories.AddRange(
+                new CategoryRecord { Id = activeCategoryId, ProfileId = profileId, Name = "Household", Kind = "ordinary" },
+                new CategoryRecord { Id = stoppedCategoryId, ProfileId = profileId, Name = "Retired", Kind = "ordinary", TrackingStoppedAt = DateTimeOffset.UtcNow });
+            db.Subcategories.AddRange(
+                new SubcategoryRecord { Id = activeSubcategoryId, CategoryId = activeCategoryId, Name = "Groceries" },
+                new SubcategoryRecord { Id = stoppedSubcategoryId, CategoryId = activeCategoryId, Name = "Old groceries", TrackingStoppedAt = DateTimeOffset.UtcNow });
+            return await db.SaveChangesAsync(TestContext.Current.CancellationToken);
+        });
+
+        var page = browser.Page;
+        var profileUrl = browser.ClientUrl + $"/budget-profiles/{profileId}";
+        var choicesUrl = browser.ClientUrl + $"/budget-profiles/{profileId}/first-period-choices";
+        await page.GotoAsync(browser.ClientUrl + $"/login?returnUrl=%2Fbudget-profiles%2F{profileId}%2Ffirst-period-choices");
+        await page.GetByLabel("Email address", new() { Exact = true }).FillAsync("first-period@example.test");
+        await page.GetByLabel("Password", new() { Exact = true }).FillAsync("abcdefghijkl");
+        await page.GetByRole(AriaRole.Button, new() { Name = "Sign in", Exact = true }).ClickAsync();
+        await Expect(page).ToHaveURLAsync(choicesUrl);
+        await Expect(page.GetByText("Main currency: GBP", new() { Exact = true })).ToBeVisibleAsync();
+        await page.GetByRole(AriaRole.Link, new() { Name = "Back to profile", Exact = true }).ClickAsync();
+        await Expect(page).ToHaveURLAsync(profileUrl);
+        await Expect(page.GetByRole(AriaRole.Heading, new() { Name = "First period", Exact = true })).ToBeVisibleAsync();
+        await Expect(page.GetByRole(AriaRole.Link, new() { Name = "Review first-period choices", Exact = true })).ToBeVisibleAsync();
+        await page.GetByRole(AriaRole.Link, new() { Name = "Review first-period choices", Exact = true }).ClickAsync();
+        await Expect(page).ToHaveURLAsync(choicesUrl);
+        await Expect(page.GetByText("Main currency: GBP", new() { Exact = true })).ToBeVisibleAsync();
+        await Expect(page.GetByRole(AriaRole.List, new() { Name = "Available first-period categories", Exact = true })).ToContainTextAsync("Household");
+        await Expect(page.GetByText("Groceries", new() { Exact = true })).ToBeVisibleAsync();
+        await Expect(page.GetByText("Retired", new() { Exact = true })).ToHaveCountAsync(0);
+        await Expect(page.GetByText("Old groceries", new() { Exact = true })).ToHaveCountAsync(0);
+        await Expect(page.GetByRole(AriaRole.Button, new() { Name = "Save", Exact = true })).ToHaveCountAsync(0);
+        Assert.Empty(browser.PageErrors);
+    }
+
+    [Fact]
     public async Task Ordinary_category_stop_retains_children_and_allows_child_retirement_after_reload()
     {
         await using var browser = await BrowserSession.StartAsync();

@@ -32,6 +32,7 @@ public sealed class BudgetProfileDetailsPageTests
         Assert.Contains("Additional currencies: USD", page.Markup);
         Assert.Contains($"href=\"/budget-profiles/{id}/currencies\"", page.Markup);
         Assert.Contains($"href=\"/budget-profiles/{id}/categories\"", page.Markup);
+        Assert.Contains($"href=\"/budget-profiles/{id}/first-period-choices\"", page.Markup);
         Assert.Contains("Income", page.Markup);
         Assert.Contains("Cash", page.Markup);
         Assert.Contains("IOU", page.Markup);
