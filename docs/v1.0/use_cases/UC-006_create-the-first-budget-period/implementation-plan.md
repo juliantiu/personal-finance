@@ -1,6 +1,6 @@
 # UC-006 — Create the first budget period — Implementation plan
 
-Status: **Draft. No implementation phase is approved or started. The product decisions listed below must be resolved before their affected phases, and each concrete phase plan requires approval before implementation.**
+Status: **Phase 1 complete. Phase 2 has not started; its product decisions listed below remain unresolved and require resolution before its concrete plan is approved.**
 
 ## Sources and planning baseline
 
@@ -73,6 +73,8 @@ Within each phase, write a focused failing test for the next behavior, confirm t
 
 **Red/green evidence:** First show the missing setup destination/query behavior. Cover owner/editor/viewer reads, no-access and removed-grant cases, session loss, profile scoping, filtering of stopped categories/subcategories, main-currency projection, and no-store behavior. Component tests cover loading versus empty versus failure and stale route responses. Use a focused browser deep-link/navigation check.
 
+**Status: Complete.** The API route was temporarily disabled and the focused integration test failed with the expected `404 NotFound` instead of `200 OK`; after implementation, all new integration checks passed. Verification details are recorded in [Phase 1 verification](verification-phase-1.md).
+
 **Exit criterion:** An authorized writer can inspect authoritative first-period choices and the main currency; a viewer cannot proceed to a write; inaccessible profiles reveal no choices. No schema migration is required.
 
 ### Phase 2 — Create and save a valid first period end to end
@@ -109,7 +111,7 @@ Within each phase, write a focused failing test for the next behavior, confirm t
 
 ## Approval
 
-This document is a proposed implementation plan only. Resolve the gated product decisions and review/approve a concrete Phase 1 plan before any implementation. Approval of this overall plan alone does not authorize implementation under the repository's `AGENTS.md` process.
+Phase 1 was separately reviewed, approved, implemented, and verified. This document does not authorize Phase 2; resolve its gated product decisions and approve a concrete Phase 2 plan before implementation under the repository's `AGENTS.md` process.
 
-Planning verification: **No application code, tests, builds, migrations, or schema changes were run or made while drafting this plan.**
+Planning-time verification: **No application code, tests, builds, migrations, or schema changes were run or made while drafting this plan.** Phase 1 verification is recorded in [verification-phase-1.md](verification-phase-1.md).
 
