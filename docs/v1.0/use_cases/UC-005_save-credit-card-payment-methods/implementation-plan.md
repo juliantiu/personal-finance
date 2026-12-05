@@ -1,6 +1,6 @@
 # UC-005 credit card payment methods implementation plan
 
-Status: **Phase 1 completed on 11 November 2026. Phase 2 approved and completed on 12 November 2026, including local verification. Phase 3 completed on 15 November 2026, including local verification. Phases 4–6 are not started.**
+Status: **Phase 1 completed on 11 November 2026. Phase 2 approved and completed on 12 November 2026, including local verification. Phase 3 completed on 15 November 2026, including local verification. Phase 4 completed on 19 November 2026, including local verification. Phases 5–6 are not started.**
 
 ## Sources and current baseline
 
@@ -106,9 +106,9 @@ Add a dedicated application operation, exact scoped lookup/decryption adapter, a
 
 ### Phase 4 Edit existing payment-method details
 
-**Status:** Not started.
+**Status:** Complete on 19 November 2026. See [Phase 4 verification](verification-phase-4.md) for red/green evidence and regression results.
 
-Add a versioned edit command/store operation, PUT contract/endpoint, and edit form using the existing role/reveal boundaries. Permit changing the number on the same method even after use. Update protected number/fingerprint/suffix/version together, keep the ID/profile/kind and retirement state, and exclude the same method from its own duplicate check. Do not add number-history/version entities or rewrite raw import records. Number entry and edited input follow Phase 2 validation. The approved nickname amendment also defers renaming existing methods, including Cash, to this phase; retain the optional trimmed 100-character rule and duplicate-name allowance. Cash remains protected from card-number changes and card retirement.
+Add a versioned edit command/store operation, PUT contract/endpoint, and edit form using the existing role/reveal boundaries. Permit changing the number on the same method even after use. Update protected number/fingerprint/suffix/version together, keep the ID/profile/kind and retirement state, and exclude the same method from its own duplicate check. Do not add number-history/version entities or rewrite raw import records. Number entry and edited input follow Phase 2 validation. The user confirmed that a blank replacement field keeps the existing number. This phase also delivers renaming existing methods, including Cash, using the optional trimmed 100-character rule and duplicate-name allowance. Cash remains protected from card-number changes and card retirement.
 
 **Red and green checks:** Test persisted ID/profile preservation; formatting-only and same-number saves; replacement of suffix/ciphertext/fingerprint; old-number lookup no longer identifying this card; new-number duplicate enforcement including provider-level concurrent races; forbidden/cross-profile edits; and a fault leaving all old details intact. Two editors starting with one version must produce one accepted edit and one conflict. Component/browser cases verify validation, masked reread, reveal of the new number, preserved drafts on conflict, and refresh without automatic resubmission. The real after-use transaction scenario remains in the dependency checks below.
 
@@ -159,13 +159,15 @@ The user explicitly approved the concrete Phase 2 plan on 12 November 2026 and a
 
 The user explicitly approved the concrete Phase 3 plan on 13 November 2026 and requested implementation through complete verification. That approval covers the writer-authorized reveal operation, exact scoped encrypted lookup/decryption, antiforgery-protected no-store POST, reveal/hide dialog with context cleanup, red/green and regression checks, and verification documentation. No migration or ordinary development database change was required. Final local verification completed on 15 November 2026.
 
-**Checkpoint:** Phase 3 is complete and work stops at its learning checkpoint. Phases 4–6 remain not started and subject to the project's clarification and plan-approval process.
+The user explicitly approved the concrete Phase 4 plan on 19 November 2026. The approval covers versioned editing of Cash and card nicknames, optional replacement numbers, conflict recovery, local verification, and its documentation. Phase 4 uses the existing schema and was verified with test-owned databases.
+
+**Checkpoint:** Phase 4 is complete. Phase 5 covers retirement and restoration and remains subject to the project's clarification and plan-approval process.
 
 ## Nickname amendment — 12 November 2026
 
-**Status:** Complete, including red/green, migration, regression and Chrome/Edge verification. Renaming existing methods remains deferred.
+**Status:** Complete, including red/green, migration, regression and Chrome/Edge verification. Renaming existing methods was delivered in Phase 4.
 
-The user approved the concrete nickname plan after confirming storage/API, add-card input, masked-list display, optional trimmed text (blank to null, at most 100 characters), duplicate names allowed and Cash default `Cash`. Renaming existing methods, including Cash, is explicitly deferred to the planned editing phase. This amendment does not start Phase 3 or apply a migration to the ordinary development database. See [nickname verification](verification-nicknames.md).
+The user approved the concrete nickname plan after confirming storage/API, add-card input, masked-list display, optional trimmed text (blank to null, at most 100 characters), duplicate names allowed and Cash default `Cash`. The original amendment deferred renaming existing methods, including Cash, to Phase 4 and used isolated databases for migration checks. See [nickname verification](verification-nicknames.md).
 
 ## PaymentMethod entity refactor — 13 November 2026
 

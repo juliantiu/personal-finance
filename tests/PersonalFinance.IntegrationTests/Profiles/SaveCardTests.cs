@@ -499,14 +499,14 @@ public sealed class SaveCardTests
         }
     }
 
-    private static AccountTestHost NewHost() => new()
+    internal static AccountTestHost NewHost() => new()
     {
         Settings = new() { ["Cards:MatchingKey"] = Convert.ToBase64String(Enumerable.Repeat((byte)42, 32).ToArray()) }
     };
 
     private static string Route(Guid profile) => $"/api/budget-profiles/{profile}/payment-methods";
 
-    private static async Task<(HttpClient Client, Guid Profile, Guid Account)> Setup(AccountTestHost host, string role = "owner", bool baseline = false)
+    internal static async Task<(HttpClient Client, Guid Profile, Guid Account)> Setup(AccountTestHost host, string role = "owner", bool baseline = false)
     {
         if (baseline) await host.WithDatabaseAsync(async db => { await db.GetService<IMigrator>().MigrateAsync("20261106110747_AddProfileCreation", TestContext.Current.CancellationToken); return true; });
         else await host.MigrateAsync();
@@ -524,6 +524,11 @@ public sealed class SaveCardTests
             if (baseline) await db.Database.ExecuteSqlInterpolatedAsync($"INSERT INTO [PaymentMethods] ([Id], [ProfileId], [Kind]) VALUES ({Guid.NewGuid()}, {profile}, 'cash')", TestContext.Current.CancellationToken);
             return true;
         });
+        return (await SignInAsync(host, account), profile, account);
+    }
+
+    internal static async Task<HttpClient> SignInAsync(AccountTestHost host, Guid account)
+    {
         using var scope = host.Services.CreateScope();
         var session = await scope.ServiceProvider.GetRequiredService<IBffSessionStore>().CreateAsync(
             new BffSession(account, "synthetic-access", "synthetic-refresh", DateTimeOffset.UtcNow.AddMinutes(15), DateTimeOffset.UtcNow.AddHours(1)), TestContext.Current.CancellationToken);
@@ -532,6 +537,6 @@ public sealed class SaveCardTests
         using var proof = await client.GetAsync("/api/auth/antiforgery", TestContext.Current.CancellationToken);
         using var json = JsonDocument.Parse(await proof.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
         client.DefaultRequestHeaders.Add("X-CSRF-TOKEN", json.RootElement.GetProperty("requestToken").GetString());
-        return (client, profile, account);
+        return client;
     }
 }

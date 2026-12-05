@@ -27,9 +27,23 @@ public sealed class PaymentMethod
     public static PaymentMethod CreateCreditCard(Guid profileId, string? number, string? nickname = null)
     {
         var normalizedNickname = NormalizeNickname(nickname);
+        return new(profileId, PaymentMethodKind.CreditCard, normalizedNickname, ParseCardNumber(number));
+    }
+
+    public static (string? Nickname, CardNumber? ReplacementNumber) ValidateEdit(PaymentMethodKind kind, string? number, string? nickname)
+    {
+        var normalizedNickname = NormalizeNickname(nickname);
+        if (string.IsNullOrWhiteSpace(number)) return (normalizedNickname, null);
+        if (kind != PaymentMethodKind.CreditCard)
+            throw new PaymentMethodValidationException(nameof(Number), "Only credit cards can have a card number.");
+        return (normalizedNickname, ParseCardNumber(number));
+    }
+
+    private static CardNumber ParseCardNumber(string? number)
+    {
         if (!CardNumber.TryCreate(number, out var cardNumber))
             throw new PaymentMethodValidationException(nameof(Number), "Enter 12–19 digits with a valid card checksum. Spaces and hyphens are allowed.");
-        return new(profileId, PaymentMethodKind.CreditCard, normalizedNickname, cardNumber);
+        return cardNumber!;
     }
 
     private static string? NormalizeNickname(string? nickname)

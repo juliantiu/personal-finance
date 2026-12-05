@@ -25,6 +25,8 @@ public partial class PaymentMethods
     private void ResetCardDraft()
     {
         CloseReveal();
+        CloseEdit();
+        _editNotice = null;
         ++_saveGeneration;
         _cardCancellation?.Cancel();
         _cardNumber = "";
@@ -147,5 +149,5 @@ public partial class PaymentMethods
     }
 
     private sealed record CardProof(string? RequestToken);
-    private sealed record CardFeedback(Dictionary<string, string[]>? Errors);
+    private sealed record CardFeedback(Dictionary<string, string[]>? Errors, string? Code = null);
 }

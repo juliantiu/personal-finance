@@ -5,6 +5,30 @@ namespace PersonalFinance.Domain.Tests.Profiles;
 
 public sealed class PaymentMethodTests
 {
+    [Theory]
+    [InlineData(PaymentMethodKind.Cash)]
+    [InlineData(PaymentMethodKind.CreditCard)]
+    public void Nickname_edits_accept_a_blank_number_and_reuse_optional_nickname_rules(PaymentMethodKind kind)
+    {
+        Assert.Equal(("Travel", null), PaymentMethod.ValidateEdit(kind, " \t ", "  Travel  "));
+        Assert.Equal((null, null), PaymentMethod.ValidateEdit(kind, null, "   "));
+        var error = Assert.Throws<PaymentMethodValidationException>(() => PaymentMethod.ValidateEdit(kind, null, new string('x', 101)));
+        Assert.Equal("Nickname", error.Field);
+    }
+
+    [Fact]
+    public void Replacement_number_is_canonical_and_only_available_for_credit_cards()
+    {
+        var edit = PaymentMethod.ValidateEdit(PaymentMethodKind.CreditCard, "4111-1111 1111 1111", null);
+        Assert.Equal("4111111111111111", edit.ReplacementNumber!.Value);
+        foreach (var (kind, number) in new[] { (PaymentMethodKind.Cash, "4111111111111111"), (PaymentMethodKind.CreditCard, "4111111111111112") })
+        {
+            var error = Assert.Throws<PaymentMethodValidationException>(() => PaymentMethod.ValidateEdit(kind, number, null));
+            Assert.Equal("Number", error.Field);
+            Assert.DoesNotContain(number, error.Message);
+        }
+    }
+
     [Fact]
     public void Profile_creation_owns_its_initial_cash_method_and_derives_the_same_cash_identity()
     {

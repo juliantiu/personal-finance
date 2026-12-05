@@ -37,6 +37,10 @@
         <MudText Typo="Typo.h4" HtmlTag="h1" GutterBottom="true">Payment methods</MudText>
         <MudText Typo="Typo.h6" HtmlTag="h2">@_methods.ProfileName</MudText>
         <MudText>Your access: @RoleLabel(_methods.Role)</MudText>
+        @if (_editNotice is not null)
+        {
+            <MudAlert Severity="@(_editSucceeded ? Severity.Success : Severity.Warning)" Class="mt-4" role="status">@_editNotice</MudAlert>
+        }
         <MudPaper Outlined="true" Class="pa-4 mt-5">
             @if (_methods.Methods.Count == 0)
             {
@@ -52,6 +56,10 @@
                             @if (method.Kind == "credit_card" && _methods.Role is "owner" or "editor")
                             {
                                 <MudButton OnClick="@(() => OpenRevealAsync(method))" Size="Size.Small">Reveal card</MudButton>
+                            }
+                            @if ((_methods.Role is "owner" or "editor") && method.Version is not null)
+                            {
+                                <MudButton OnClick="@(() => OpenEdit(method))" Size="Size.Small">Edit</MudButton>
                             }
                         </li>
                     }
@@ -102,6 +110,37 @@
     <DialogActions>
         <MudButton OnClick="ToggleRevealAsync">@(_revealedNumber is not null || _revealing ? "Hide number" : "Reveal number")</MudButton>
         <MudButton OnClick="CloseReveal">Close</MudButton>
+    </DialogActions>
+</MudDialog>
+
+<MudDialog Visible="@(_editMethod is not null)" VisibleChanged="EditVisibilityChanged"
+           Options="@(new DialogOptions { CloseOnEscapeKey = true, BackdropClick = true, MaxWidth = MaxWidth.Small, FullWidth = true })">
+    <TitleContent><MudText Typo="Typo.h6">Edit payment method</MudText></TitleContent>
+    <DialogContent>
+        @if (_editMethod is { } method)
+        {
+            <MudText>Saved details: @(method.Nickname ?? PaymentMethodLabel(method.Kind)) @method.MaskedIdentifier</MudText>
+            @if (_editError is not null) { <MudAlert Severity="Severity.Warning" role="alert" Class="my-3">@_editError</MudAlert> }
+            <MudTextField T="string" Label="Nickname (optional)" InputId="edit-payment-method-nickname" Immediate="true"
+                          Value="@_editNickname" ValueChanged="EditNicknameChanged" Disabled="@(_editing || _refreshingEdit)"
+                          Error="_editNicknameError is not null" ErrorText="@_editNicknameError" />
+            @if (method.Kind == "credit_card")
+            {
+                <MudTextField T="string" Label="New card number (optional)" InputId="edit-payment-method-number"
+                              InputType="InputType.Password" Immediate="true" UserAttributes="CardInputAttributes"
+                              Value="@_editNumber" ValueChanged="EditNumberChanged" Disabled="@(_editing || _refreshingEdit)"
+                              Error="_editNumberError is not null" ErrorText="@_editNumberError"
+                              HelperText="Leave blank to keep the saved number." />
+            }
+        }
+    </DialogContent>
+    <DialogActions>
+        @if (_editNeedsRefresh)
+        {
+            <MudButton OnClick="RefreshEditAsync" Disabled="_refreshingEdit" Variant="Variant.Outlined">@(_refreshingEdit ? "Refreshing…" : "Refresh payment methods")</MudButton>
+        }
+        <MudButton OnClick="SubmitEditAsync" Disabled="@(_editing || _editNeedsRefresh)" Variant="Variant.Filled" Color="Color.Primary">@(_editing ? "Saving…" : "Save changes")</MudButton>
+        <MudButton OnClick="CloseEdit">Close</MudButton>
     </DialogActions>
 </MudDialog>
 

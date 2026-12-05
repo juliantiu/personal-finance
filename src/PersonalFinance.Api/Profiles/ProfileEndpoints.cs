@@ -13,7 +13,47 @@ public static class ProfileEndpoints
         endpoints.MapGet("/api/budget-profiles/{profileId:guid}/payment-methods", ListPaymentMethodsAsync);
         endpoints.MapPost("/api/budget-profiles", CreateAsync);
         endpoints.MapPost("/api/budget-profiles/{profileId:guid}/payment-methods", SaveCardAsync);
+        endpoints.MapPut("/api/budget-profiles/{profileId:guid}/payment-methods/{methodId:guid}", EditPaymentMethodAsync);
         endpoints.MapPost("/api/budget-profiles/{profileId:guid}/payment-methods/{methodId:guid}/reveal", RevealCardAsync);
+    }
+
+    private static async Task<IResult> EditPaymentMethodAsync(Guid profileId, Guid methodId, EditPaymentMethodRequest request,
+        IMediator mediator, ICurrentAccount currentAccount, IAntiforgery antiforgery, HttpContext context, CancellationToken cancellationToken)
+    {
+        context.Response.Headers.CacheControl = "no-store";
+        try
+        {
+            if (await currentAccount.GetAccountIdAsync(cancellationToken) is null) throw new UnauthenticatedAccountException();
+            try { await antiforgery.ValidateRequestAsync(context); }
+            catch (AntiforgeryValidationException)
+            { return Results.Problem(statusCode: 400, title: "The request could not be validated. Refresh and try again."); }
+
+            var tags = context.Request.Headers.IfMatch;
+            var version = tags.Count == 1 ? ParseEditVersion(tags[0]) : null;
+            var result = await mediator.Send(new EditPaymentMethodCommand(profileId, methodId, version, request.Number, request.Nickname), cancellationToken);
+            return result.Status switch
+            {
+                PaymentMethodEditStatus.Edited => Results.Ok(ToResponse(result.Method!)),
+                PaymentMethodEditStatus.NotFound => Results.NotFound(),
+                PaymentMethodEditStatus.Forbidden => Results.Problem(statusCode: 403, title: "You don't have permission to edit payment methods in this profile."),
+                PaymentMethodEditStatus.Duplicate => Results.ValidationProblem(new Dictionary<string, string[]> { ["Number"] = ["This card is already saved in this profile."] }, statusCode: 409),
+                PaymentMethodEditStatus.Stale => Results.Problem(statusCode: 409, title: "This payment method changed. Refresh payment methods and review your draft.",
+                    extensions: new Dictionary<string, object?> { ["code"] = "stale_payment_method" }),
+                _ => Results.Problem(statusCode: 503, title: "Payment method editing is temporarily unavailable. Refresh payment methods before retrying.")
+            };
+        }
+        catch (UnauthenticatedAccountException) { return Results.Problem(statusCode: 401, title: "Sign in to edit a payment method."); }
+    }
+
+    // Comment ID: METHOD-164. Parses one strong entity tag containing the base64 SQL row version.
+    private static byte[]? ParseEditVersion(string? header)
+    {
+        var tag = header?.Trim();
+        if (tag is not { Length: 14 } || tag[0] != '"' || tag[^1] != '"') return null;
+        var version = new byte[8];
+        var encoded = tag.AsSpan(1, 12);
+        return Convert.TryFromBase64Chars(encoded, version, out var written) && written == version.Length &&
+            encoded.SequenceEqual(Convert.ToBase64String(version)) ? version : null;
     }
 
     private static async Task<IResult> RevealCardAsync(Guid profileId, Guid methodId, IMediator mediator,
