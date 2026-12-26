@@ -64,6 +64,7 @@ public static class DependencyInjection
         services.AddScoped<ICardRevealReader, EfCardRevealReader>();
         services.AddScoped<ICardPaymentMethodStore, EfCardPaymentMethodStore>();
         services.AddScoped<IPaymentMethodEditStore, EfCardPaymentMethodStore>();
+        services.AddScoped<ICardRetirementStore, EfCardPaymentMethodStore>();
         services.AddScoped<IProfileCreationStore, EfProfileCreationStore>();
         services.AddScoped<IAccountSessionEligibility, IdentityAccountSessionEligibility>();
         services.AddScoped<IBffSessionStore, ProtectedBffSessionStore>();

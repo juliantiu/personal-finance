@@ -50,6 +50,11 @@ public sealed class PaymentMethodEditTests
         using var reveal = await writer.PostAsync($"{Route(profile)}/{saved.Id}/reveal", null, Token);
         Assert.Equal(Corrected, (await reveal.Content.ReadFromJsonAsync<RevealedCardResponse>(Token))!.Number);
         Assert.NotEqual(saved.Id, (await SaveAsync(writer, profile, Original)).Id);
+        using var restore = await writer.PostAsJsonAsync(Route(profile), new { Number = Corrected }, Token);
+        Assert.Equal(HttpStatusCode.OK, restore.StatusCode);
+        var restored = (await restore.Content.ReadFromJsonAsync<ProfilePaymentMethodDetailsResponse>(Token))!;
+        Assert.Equal(edited with { IsRetired = false, Version = restored.Version }, restored);
+        Assert.NotEqual(edited.Version, restored.Version);
         using var duplicate = await writer.PostAsJsonAsync(Route(profile), new { Number = Corrected }, Token);
         Assert.Equal(HttpStatusCode.Conflict, duplicate.StatusCode);
     }

@@ -41,6 +41,10 @@
         {
             <MudAlert Severity="@(_editSucceeded ? Severity.Success : Severity.Warning)" Class="mt-4" role="status">@_editNotice</MudAlert>
         }
+        @if (_retirementNotice is not null)
+        {
+            <MudAlert Severity="Severity.Info" Class="mt-4" role="status">@_retirementNotice</MudAlert>
+        }
         <MudPaper Outlined="true" Class="pa-4 mt-5">
             @if (_methods.Methods.Count == 0)
             {
@@ -48,52 +52,78 @@
             }
             else
             {
+                <MudText Typo="Typo.h6" HtmlTag="h3">Active methods</MudText>
                 <ul aria-label="Profile payment methods">
-                    @foreach (var method in _methods.Methods)
+                    @foreach (var method in _methods.Methods.Where(method => !method.IsRetired))
                     {
-                        <li @key="method.Id">
-                            @(method.Nickname ?? PaymentMethodLabel(method.Kind)) @method.MaskedIdentifier
-                            @if (method.Kind == "credit_card" && _methods.Role is "owner" or "editor")
-                            {
-                                <MudButton OnClick="@(() => OpenRevealAsync(method))" Size="Size.Small">Reveal card</MudButton>
-                            }
-                            @if ((_methods.Role is "owner" or "editor") && method.Version is not null)
-                            {
-                                <MudButton OnClick="@(() => OpenEdit(method))" Size="Size.Small">Edit</MudButton>
-                            }
-                        </li>
+                        @PaymentMethodRow(method)
                     }
                 </ul>
+                @if (_methods.Methods.Any(method => method.IsRetired))
+                {
+                    <MudText Typo="Typo.h6" HtmlTag="h3">Retired cards</MudText>
+                    <ul aria-label="Retired cards">
+                        @foreach (var method in _methods.Methods.Where(method => method.IsRetired))
+                        {
+                            @PaymentMethodRow(method)
+                        }
+                    </ul>
+                }
             }
         </MudPaper>
         @if (_methods.Role is "owner" or "editor")
         {
             <MudPaper Outlined="true" Class="pa-4 mt-5">
                 <MudText Typo="Typo.h6" HtmlTag="h2">Add card</MudText>
-                @if (_cardSuccess) { <MudAlert Severity="Severity.Success" role="status">Card saved.</MudAlert> }
+                @if (_cardSuccess is not null) { <MudAlert Severity="Severity.Success" role="status">@_cardSuccess</MudAlert> }
                 @if (_cardError is not null) { <MudAlert Severity="Severity.Error" role="alert">@_cardError</MudAlert> }
                 <MudTextField T="string" Label="Nickname (optional)" InputId="card-nickname" Immediate="true"
-                              Value="@_nickname" ValueChanged="NicknameChanged" Disabled="_saving || _uncertain"
+                              Value="@_nickname" ValueChanged="NicknameChanged" Disabled="@(_saving || _saveRefreshMessage is not null)"
                               Error="_nicknameError is not null" ErrorText="@_nicknameError" />
                 <MudTextField T="string" Label="Card number" InputId="card-number" InputType="InputType.Password" Immediate="true"
-                              Value="@_cardNumber" ValueChanged="CardNumberChanged" Disabled="_saving || _uncertain"
+                              Value="@_cardNumber" ValueChanged="CardNumberChanged" Disabled="@(_saving || _saveRefreshMessage is not null)"
                               UserAttributes="CardInputAttributes" Error="_numberError is not null" ErrorText="@_numberError" />
                 <MudText Typo="Typo.body2" Class="my-3">Enter the full number. Spaces and hyphens are allowed. Saved cards display only the last four digits.</MudText>
-                @if (_uncertain)
+                @if (_saveRefreshMessage is not null)
                 {
-                    <MudAlert Severity="Severity.Warning" role="alert">We couldn't confirm whether your card was saved. Refresh payment methods and check before choosing to retry.</MudAlert>
+                    <MudAlert Severity="Severity.Warning" role="alert">@_saveRefreshMessage</MudAlert>
                     <MudButton OnClick="RefreshCardsAsync" Disabled="_loading || _saving" Variant="Variant.Outlined">Refresh payment methods</MudButton>
                     @if (_refreshedAfterSave)
                     {
-                        <MudButton OnClick="RetryCardAsync" Disabled="_saving" Variant="Variant.Filled" Color="Color.Primary">Retry save</MudButton>
+                        <MudButton OnClick="RetryCardAsync" Disabled="@(_saving || _retireMethod is not null)" Variant="Variant.Filled" Color="Color.Primary">Retry save</MudButton>
                     }
                 }
                 else
                 {
-                    <MudButton OnClick="SaveCardAsync" Disabled="_saving" Variant="Variant.Filled" Color="Color.Primary">@(_saving ? "Saving…" : "Save card")</MudButton>
+                    <MudButton OnClick="SaveCardAsync" Disabled="@(_saving || _retireMethod is not null)" Variant="Variant.Filled" Color="Color.Primary">@(_saving ? "Saving…" : "Save card")</MudButton>
                 }
             </MudPaper>
         }
+    }
+    @if (_retireMethod is { } retireMethod)
+    {
+        <section aria-label="Confirm card retirement">
+            <MudPaper Outlined="true" Class="pa-4 mt-4">
+                <MudText Typo="Typo.h6" HtmlTag="h2">Retire @(retireMethod.Nickname ?? "credit card") @retireMethod.MaskedIdentifier?</MudText>
+                <MudText>The card will stay in your history. Save its number again to restore it.</MudText>
+                @if (_retirementError is not null)
+                {
+                    <MudAlert Severity="Severity.Warning" role="alert" Class="my-3">@_retirementError</MudAlert>
+                }
+                @if (_retirementNeedsRefresh)
+                {
+                    <MudButton OnClick="RefreshRetirementAsync" Disabled="_loading" Variant="Variant.Outlined">Refresh payment methods</MudButton>
+                }
+                else
+                {
+                    <MudButton OnClick="SubmitRetirementAsync" Disabled="_retiring" Variant="Variant.Filled" Color="Color.Error">@(_retiring ? "Retiring…" : "Confirm retirement")</MudButton>
+                    <MudButton OnClick="CloseRetirement" Disabled="_retiring">Cancel</MudButton>
+                }
+            </MudPaper>
+        </section>
+    }
+    @if (_methods is not null || _retireMethod is not null)
+    {
         <MudButton Href="@($"/budget-profiles/{ProfileId}")" Variant="Variant.Outlined" Color="Color.Primary" Class="mt-5">Back to profile</MudButton>
     }
 </MudContainer>
@@ -155,6 +185,25 @@
     private bool _error;
     private bool _unavailable;
 
+    private RenderFragment<ProfilePaymentMethodDetailsResponse> PaymentMethodRow => method => @<li @key="method.Id">
+        @(method.Nickname ?? PaymentMethodLabel(method.Kind)) @method.MaskedIdentifier
+        @if (_methods?.Role is "owner" or "editor")
+        {
+            @if (method.Kind == "credit_card")
+            {
+                <MudButton OnClick="@(() => OpenRevealAsync(method))" Disabled="@(_retireMethod is not null)" Size="Size.Small">Reveal card</MudButton>
+            }
+            @if (method.Version is not null)
+            {
+                <MudButton OnClick="@(() => OpenEdit(method))" Disabled="@(_retireMethod is not null)" Size="Size.Small">Edit</MudButton>
+                @if (method.Kind == "credit_card" && !method.IsRetired)
+                {
+                    <MudButton OnClick="@(() => OpenRetirement(method))" Disabled="@(_saving || _retireMethod is not null)" Size="Size.Small">Retire card</MudButton>
+                }
+            }
+        }
+    </li>;
+
     protected override Task OnParametersSetAsync()
     {
         ResetCardDraft();
@@ -203,7 +252,7 @@
             {
                 _methods = methods;
                 if (methods.Role is not ("owner" or "editor")) ResetCardDraft();
-                else if (_uncertain) _refreshedAfterSave = true;
+                else if (_saveRefreshMessage is not null) _refreshedAfterSave = true;
             }
         }
         catch (OperationCanceledException) when (requestCancellation.IsCancellationRequested) { }

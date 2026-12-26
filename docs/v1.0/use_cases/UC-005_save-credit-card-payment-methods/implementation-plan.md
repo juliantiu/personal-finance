@@ -1,6 +1,6 @@
 # UC-005 credit card payment methods implementation plan
 
-Status: **Phase 1 completed on 11 November 2026. Phase 2 approved and completed on 12 November 2026, including local verification. Phase 3 completed on 15 November 2026, including local verification. Phase 4 completed on 19 November 2026, including local verification. Phases 5–6 are not started.**
+Status: **Phase 1 completed on 11 November 2026. Phase 2 approved and completed on 12 November 2026, including local verification. Phase 3 completed on 15 November 2026, including local verification. Phase 4 completed on 19 November 2026, including local verification. Phase 5 completed on 5 December 2026, including local verification. Phase 6 is not started.**
 
 ## Sources and current baseline
 
@@ -116,9 +116,11 @@ Add a versioned edit command/store operation, PUT contract/endpoint, and edit fo
 
 ### Phase 5 Retire and restore cards
 
-**Status:** Not started.
+**Status:** Complete on 5 December 2026. See [Phase 5 verification](verification-phase-5.md) for red/green evidence and regression results.
 
 Add domain/application lifecycle behavior, conditional retirement writes, DELETE endpoint, active/retired sections and remove control, and restoration through the existing save operation when its canonical number belongs to a retired method. Preserve the original ID and protected details; advance the version on every lifecycle transition. Saving a retired number uses a conditional update against its observed version so a concurrent edit/removal/restoration cannot silently win. Editing a retired method preserves its retired state. Retired cards remain masked/revealable under the same role policy. Cash cannot enter these operations.
+
+Restoring with a nonblank nickname applies the submitted nickname after trimming and validation. A blank nickname keeps the saved nickname. The profile summary shows active methods, and the payment-methods page includes masked retired history.
 
 **Red and green checks:** Test retirement without physical deletion; timezone-aware retirement storage; retained owner/editor reveal; viewer masked reads; Cash protection; filtering retired cards from the active-option projection; restoration of the exact original ID; active duplicate rejection; same-number saves racing with restoration; editing a retired card without reactivation; and edit/remove/restore conflicts. Use failure injection to prove no half-applied state transition. Component/browser cases cover removal, retired display, re-saving/restoration, refreshed versions, and draft/conflict handling. Keep actual selection/import tests gated on their owning workflows.
 
@@ -161,7 +163,9 @@ The user explicitly approved the concrete Phase 3 plan on 13 November 2026 and r
 
 The user explicitly approved the concrete Phase 4 plan on 19 November 2026. The approval covers versioned editing of Cash and card nicknames, optional replacement numbers, conflict recovery, local verification, and its documentation. Phase 4 uses the existing schema and was verified with test-owned databases.
 
-**Checkpoint:** Phase 4 is complete. Phase 5 covers retirement and restoration and remains subject to the project's clarification and plan-approval process.
+The user approved the concrete Phase 5 plan on 5 December 2026 after confirming how restoration handles the nickname. Phase 5 was verified locally against the existing schema using isolated test databases.
+
+**Checkpoint:** Phase 5 is complete. Phase 6 covers full local acceptance and verification.
 
 ## Nickname amendment — 12 November 2026
 

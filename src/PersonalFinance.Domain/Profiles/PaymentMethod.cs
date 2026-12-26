@@ -1,6 +1,7 @@
 namespace PersonalFinance.Domain.Profiles;
 
 public enum PaymentMethodKind { Cash, CreditCard }
+public enum CardLifecycleState { Unsupported, Active, Retired }
 
 public sealed class PaymentMethod
 {
@@ -23,6 +24,12 @@ public sealed class PaymentMethod
     }
 
     public static PaymentMethod CreateCash(Guid profileId) => new(profileId, PaymentMethodKind.Cash, DefaultCashNickname, null);
+
+    public static CardLifecycleState GetCardLifecycleState(PaymentMethodKind kind, DateTimeOffset? retiredAt)
+    {
+        if (kind != PaymentMethodKind.CreditCard) return CardLifecycleState.Unsupported;
+        return retiredAt is null ? CardLifecycleState.Active : CardLifecycleState.Retired;
+    }
 
     public static PaymentMethod CreateCreditCard(Guid profileId, string? number, string? nickname = null)
     {

@@ -31,6 +31,8 @@ public sealed class BudgetProfileDetailsPageTests
         Assert.Contains("Additional currencies: USD", page.Markup);
         Assert.Contains("Income", page.Markup);
         Assert.Contains("Cash", page.Markup);
+        Assert.Contains("Active card", page.Markup);
+        Assert.DoesNotContain("Retired card", page.Markup);
         Assert.Contains($"href=\"/budget-profiles/{id}/payment-methods\"", page.Markup);
         Assert.Contains("IOU", page.Markup);
         Assert.True(handler.CredentialsIncluded);
@@ -155,7 +157,9 @@ public sealed class BudgetProfileDetailsPageTests
             if (NotFound) return Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotFound));
             var details = new ProfileDetailsResponse(id, "Shared home", "GBP", ["USD"], "view_only",
                 [new ProfileCategoryDetailsResponse("Income", "income"), new ProfileCategoryDetailsResponse("Savings", "savings"), new ProfileCategoryDetailsResponse("Debt", "debt")],
-                [new ProfilePaymentMethodDetailsResponse(Guid.NewGuid(), "cash")], [new ProfileTagDetailsResponse("IOU", "iou")]);
+                [new(Guid.NewGuid(), "cash"), new(Guid.NewGuid(), "credit_card", "•••• 1111", Nickname: "Active card"),
+                    new(Guid.NewGuid(), "credit_card", "•••• 4444", IsRetired: true, Nickname: "Retired card")],
+                [new ProfileTagDetailsResponse("IOU", "iou")]);
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(details) });
         }
     }

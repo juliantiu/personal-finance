@@ -14,47 +14,51 @@ public partial class PaymentMethods
     private string? _numberError;
     private string? _cardError;
     private bool _saving;
-    private bool _uncertain;
+    private string? _saveRefreshMessage;
     private bool _refreshedAfterSave;
-    private bool _cardSuccess;
+    private string? _cardSuccess;
     private int _saveGeneration;
     private CancellationTokenSource? _cardCancellation;
     private static readonly Dictionary<string, object> CardInputAttributes = new()
     { ["autocomplete"] = "off", ["inputmode"] = "numeric", ["spellcheck"] = "false" };
+    private const string UnconfirmedSave = "We couldn't confirm whether your card was saved. Refresh payment methods and check before choosing to retry.";
 
     private void ResetCardDraft()
     {
         CloseReveal();
         CloseEdit();
+        CloseRetirement();
         _editNotice = null;
+        _retirementNotice = null;
         ++_saveGeneration;
         _cardCancellation?.Cancel();
         _cardNumber = "";
         _nickname = "";
         _nicknameError = null;
         _numberError = _cardError = null;
-        _saving = _uncertain = _refreshedAfterSave = _cardSuccess = false;
+        _saving = _refreshedAfterSave = false;
+        _saveRefreshMessage = _cardSuccess = null;
     }
 
     private void CardNumberChanged(string value)
     {
         _cardNumber = value;
         _numberError = null;
-        _cardSuccess = false;
+        _cardSuccess = null;
     }
 
     private void NicknameChanged(string value)
     {
         _nickname = value;
         _nicknameError = null;
-        _cardSuccess = false;
+        _cardSuccess = null;
     }
 
     private async Task SaveCardAsync()
     {
-        if (_saving || _uncertain || _methods?.Role is not ("owner" or "editor")) return;
+        if (_saving || _saveRefreshMessage is not null || _retireMethod is not null || _methods?.Role is not ("owner" or "editor")) return;
         _cardError = _numberError = _nicknameError = null;
-        _cardSuccess = false;
+        _cardSuccess = null;
         if (string.IsNullOrWhiteSpace(_cardNumber)) { _numberError = "Enter a card number."; return; }
         if (_nickname.Trim().Length > 100) { _nicknameError = "Use at most 100 characters after trimming."; return; }
         var generation = ++_saveGeneration;
@@ -87,30 +91,36 @@ public partial class PaymentMethods
             { ResetCardDraft(); if (_methods is not null) _methods = _methods with { Role = "view_only" }; return; }
             if (response.StatusCode is HttpStatusCode.BadRequest or HttpStatusCode.Conflict)
             {
-                _cardError = "Your card wasn't saved. Check the form and try again.";
                 var feedback = await response.Content.ReadFromJsonAsync<CardFeedback>(cancellationToken: token);
                 if (generation != _saveGeneration) return;
+                if (response.StatusCode == HttpStatusCode.Conflict && feedback?.Code == "stale_payment_method")
+                {
+                    _saveRefreshMessage = "The saved card changed. Refresh payment methods and review your draft before choosing to retry.";
+                    return;
+                }
+                _cardError = "Your card wasn't saved. Check the form and try again.";
                 var errors = feedback?.Errors?.FirstOrDefault(field => string.Equals(field.Key, "Number", StringComparison.OrdinalIgnoreCase)).Value;
                 if (errors is not null) _numberError = string.Join(" ", errors);
                 var nicknameErrors = feedback?.Errors?.FirstOrDefault(field => string.Equals(field.Key, "Nickname", StringComparison.OrdinalIgnoreCase)).Value;
                 if (nicknameErrors is not null) _nicknameError = string.Join(" ", nicknameErrors);
                 return;
             }
-            if (response.StatusCode != HttpStatusCode.Created) { _uncertain = true; return; }
+            if (response.StatusCode is not (HttpStatusCode.Created or HttpStatusCode.OK))
+            { _saveRefreshMessage = UnconfirmedSave; return; }
             var saved = await response.Content.ReadFromJsonAsync<ProfilePaymentMethodDetailsResponse>(cancellationToken: token);
             if (generation != _saveGeneration) return;
-            if (saved is null || saved.Id == Guid.Empty || saved.Kind != "credit_card" || string.IsNullOrWhiteSpace(saved.MaskedIdentifier))
+            if (saved is null || saved.Id == Guid.Empty || saved.Kind != "credit_card" || saved.IsRetired || string.IsNullOrWhiteSpace(saved.MaskedIdentifier))
                 throw new JsonException("Missing saved method identity.");
             _cardNumber = "";
             _nickname = "";
-            _cardSuccess = true;
+            _cardSuccess = response.StatusCode == HttpStatusCode.Created ? "Card saved." : "Card restored.";
             await LoadAsync();
         }
         catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { }
         catch (Exception error) when (error is HttpRequestException or OperationCanceledException or JsonException)
         {
             if (generation != _saveGeneration) return;
-            if (postStarted) _uncertain = true;
+            if (postStarted) _saveRefreshMessage = UnconfirmedSave;
             else _cardError = "We couldn't prepare your request. Your card wasn't submitted. Please try again.";
         }
         finally
@@ -129,8 +139,9 @@ public partial class PaymentMethods
 
     private Task RetryCardAsync()
     {
-        if (!_refreshedAfterSave || _saving) return Task.CompletedTask;
-        _uncertain = _refreshedAfterSave = false;
+        if (!_refreshedAfterSave || _saving || _retireMethod is not null) return Task.CompletedTask;
+        _refreshedAfterSave = false;
+        _saveRefreshMessage = null;
         return SaveCardAsync();
     }
 

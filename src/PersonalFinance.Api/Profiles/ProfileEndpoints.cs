@@ -14,6 +14,7 @@ public static class ProfileEndpoints
         endpoints.MapPost("/api/budget-profiles", CreateAsync);
         endpoints.MapPost("/api/budget-profiles/{profileId:guid}/payment-methods", SaveCardAsync);
         endpoints.MapPut("/api/budget-profiles/{profileId:guid}/payment-methods/{methodId:guid}", EditPaymentMethodAsync);
+        endpoints.MapDelete("/api/budget-profiles/{profileId:guid}/payment-methods/{methodId:guid}", RetireCardAsync);
         endpoints.MapPost("/api/budget-profiles/{profileId:guid}/payment-methods/{methodId:guid}/reveal", RevealCardAsync);
     }
 
@@ -29,7 +30,7 @@ public static class ProfileEndpoints
             { return Results.Problem(statusCode: 400, title: "The request could not be validated. Refresh and try again."); }
 
             var tags = context.Request.Headers.IfMatch;
-            var version = tags.Count == 1 ? ParseEditVersion(tags[0]) : null;
+            var version = tags.Count == 1 ? ParsePaymentMethodVersion(tags[0]) : null;
             var result = await mediator.Send(new EditPaymentMethodCommand(profileId, methodId, version, request.Number, request.Nickname), cancellationToken);
             return result.Status switch
             {
@@ -37,16 +38,44 @@ public static class ProfileEndpoints
                 PaymentMethodEditStatus.NotFound => Results.NotFound(),
                 PaymentMethodEditStatus.Forbidden => Results.Problem(statusCode: 403, title: "You don't have permission to edit payment methods in this profile."),
                 PaymentMethodEditStatus.Duplicate => Results.ValidationProblem(new Dictionary<string, string[]> { ["Number"] = ["This card is already saved in this profile."] }, statusCode: 409),
-                PaymentMethodEditStatus.Stale => Results.Problem(statusCode: 409, title: "This payment method changed. Refresh payment methods and review your draft.",
-                    extensions: new Dictionary<string, object?> { ["code"] = "stale_payment_method" }),
+                PaymentMethodEditStatus.Stale => StalePaymentMethod("This payment method changed. Refresh payment methods and review your draft."),
                 _ => Results.Problem(statusCode: 503, title: "Payment method editing is temporarily unavailable. Refresh payment methods before retrying.")
             };
         }
         catch (UnauthenticatedAccountException) { return Results.Problem(statusCode: 401, title: "Sign in to edit a payment method."); }
     }
 
-    // Comment ID: METHOD-164. Parses one strong entity tag containing the base64 SQL row version.
-    private static byte[]? ParseEditVersion(string? header)
+    private static async Task<IResult> RetireCardAsync(Guid profileId, Guid methodId, IMediator mediator, ICurrentAccount currentAccount,
+        IAntiforgery antiforgery, HttpContext context, CancellationToken cancellationToken)
+    {
+        context.Response.Headers.CacheControl = "no-store";
+        try
+        {
+            if (await currentAccount.GetAccountIdAsync(cancellationToken) is null) throw new UnauthenticatedAccountException();
+            try { await antiforgery.ValidateRequestAsync(context); }
+            catch (AntiforgeryValidationException)
+            { return Results.Problem(statusCode: 400, title: "The request could not be validated. Refresh and try again."); }
+
+            var tags = context.Request.Headers.IfMatch;
+            var version = tags.Count == 1 ? ParsePaymentMethodVersion(tags[0]) : null;
+            var result = await mediator.Send(new RetireCardCommand(profileId, methodId, version), cancellationToken);
+            return result.Status switch
+            {
+                CardRetirementStatus.Retired => Results.Ok(ToResponse(result.Method!)),
+                CardRetirementStatus.NotFound => Results.NotFound(),
+                CardRetirementStatus.Forbidden => Results.Problem(statusCode: 403, title: "You don't have permission to retire cards in this profile."),
+                CardRetirementStatus.InvalidKind => Results.Problem(statusCode: 400, title: "Only credit cards can be retired."),
+                CardRetirementStatus.Stale => StalePaymentMethod("This card changed. Refresh payment methods before trying again."),
+                _ => Results.Problem(statusCode: 503, title: "Card retirement is temporarily unavailable. Refresh payment methods before retrying.")
+            };
+        }
+        catch (UnauthenticatedAccountException) { return Results.Problem(statusCode: 401, title: "Sign in to retire a card."); }
+    }
+
+    private static IResult StalePaymentMethod(string title) => Results.Problem(statusCode: 409, title: title,
+        extensions: new Dictionary<string, object?> { ["code"] = "stale_payment_method" });
+
+    private static byte[]? ParsePaymentMethodVersion(string? header)
     {
         var tag = header?.Trim();
         if (tag is not { Length: 14 } || tag[0] != '"' || tag[^1] != '"') return null;
@@ -92,6 +121,8 @@ public static class ProfileEndpoints
             return result.Status switch
             {
                 CardSaveStatus.Saved => Results.Created($"/api/budget-profiles/{profileId}/payment-methods/{result.Method!.Id}", ToResponse(result.Method)),
+                CardSaveStatus.Restored => Results.Ok(ToResponse(result.Method!)),
+                CardSaveStatus.Stale => StalePaymentMethod("This card changed. Refresh payment methods and review your draft."),
                 CardSaveStatus.UnavailableProfile => Results.NotFound(),
                 CardSaveStatus.Forbidden => Results.Problem(statusCode: 403, title: "You don't have permission to save cards in this profile."),
                 CardSaveStatus.Duplicate => Results.ValidationProblem(new Dictionary<string, string[]> { ["Number"] = ["This card is already saved in this profile."] }, statusCode: 409),

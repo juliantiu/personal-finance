@@ -12,7 +12,7 @@ public sealed class SaveCardCommand(Guid profileId, string? number, string? nick
     public string? Nickname { get; } = nickname;
 }
 
-public enum CardSaveStatus { Saved, UnavailableProfile, Forbidden, Duplicate, Unavailable }
+public enum CardSaveStatus { Saved, UnavailableProfile, Forbidden, Duplicate, Unavailable, Restored, Stale }
 
 public sealed record CardSaveResult(CardSaveStatus Status, ProfilePaymentMethodDetails? Method = null);
 
