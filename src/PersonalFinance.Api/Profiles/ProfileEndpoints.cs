@@ -16,6 +16,8 @@ public static class ProfileEndpoints
         endpoints.MapDelete("/api/budget-profiles/{profileId:guid}/participants", RemoveParticipantAsync);
         endpoints.MapGet("/api/budget-profiles/{profileId:guid}/currency-settings", GetCurrencySettingsAsync);
         endpoints.MapGet("/api/budget-profiles/{profileId:guid}/first-period-choices", GetFirstPeriodChoicesAsync);
+        endpoints.MapPost("/api/budget-profiles/{profileId:guid}/periods", CreateFirstBudgetPeriodAsync);
+        endpoints.MapGet("/api/budget-profiles/{profileId:guid}/periods/{periodId:guid}", GetBudgetPeriodAsync);
         endpoints.MapGet("/api/budget-profiles/{profileId:guid}/categories", GetCategoriesAsync);
         endpoints.MapPost("/api/budget-profiles/{profileId:guid}/categories", CreateCategoryAsync);
         endpoints.MapPut("/api/budget-profiles/{profileId:guid}/categories/{categoryId:guid}", UpdateCategoryAsync);
@@ -135,6 +137,66 @@ public static class ProfileEndpoints
         {
             return Results.Problem(statusCode: StatusCodes.Status401Unauthorized,
                 title: "Sign in to review first-period choices.");
+        }
+    }
+
+    private static async Task<IResult> CreateFirstBudgetPeriodAsync(Guid profileId, CreateFirstBudgetPeriodRequest request,
+        IMediator mediator, ICurrentAccount currentAccount, IAntiforgery antiforgery, HttpContext context,
+        CancellationToken cancellationToken)
+    {
+        context.Response.Headers.CacheControl = "no-store";
+        try
+        {
+            if (await currentAccount.GetAccountIdAsync(cancellationToken) is null) throw new UnauthenticatedAccountException();
+            try { await antiforgery.ValidateRequestAsync(context); }
+            catch (AntiforgeryValidationException)
+            {
+                return Results.Problem(statusCode: 400, title: "The period request could not be validated. Refresh the page and try again.");
+            }
+
+            var command = new CreateFirstBudgetPeriodCommand(profileId, request.StartDate, request.EndDate,
+                request.Categories?.Select(category => category is null ? new FirstPeriodCategoryInput(Guid.Empty, []) :
+                    new FirstPeriodCategoryInput(category.CategoryId, category.Subcategories?.Select(item => item is null
+                        ? new FirstPeriodSubcategoryInput(Guid.Empty, 0m)
+                        : new FirstPeriodSubcategoryInput(item.SubcategoryId, item.AllocationAmount)).ToArray() ?? [])).ToArray() ?? []);
+            var result = await mediator.Send(command, cancellationToken);
+            return result.Status switch
+            {
+                CreateFirstBudgetPeriodStatus.Created => Results.Created(
+                    $"/api/budget-profiles/{profileId}/periods/{result.PeriodId}", new CreatedBudgetPeriodResponse(result.PeriodId!.Value, profileId)),
+                CreateFirstBudgetPeriodStatus.Conflict => Results.Conflict(new
+                {
+                    title = "A first budget period has already been created or is currently being created. Reload the profile to check its periods."
+                }),
+                CreateFirstBudgetPeriodStatus.SelectionChanged => Results.Conflict(new
+                {
+                    title = "Some choices changed or stopped tracking. Reload the available choices before saving again."
+                }),
+                _ => Results.NotFound()
+            };
+        }
+        catch (UnauthenticatedAccountException)
+        {
+            return Results.Problem(statusCode: 401, title: "Sign in to create a budget period.");
+        }
+    }
+
+    private static async Task<IResult> GetBudgetPeriodAsync(Guid profileId, Guid periodId, IMediator mediator,
+        HttpContext context, CancellationToken cancellationToken)
+    {
+        context.Response.Headers.CacheControl = "no-store";
+        try
+        {
+            var period = await mediator.Send(new GetBudgetPeriodQuery(profileId, periodId), cancellationToken);
+            return period is null ? Results.NotFound() : Results.Ok(new BudgetPeriodResponse(period.Id, period.ProfileId,
+                period.StartDate, period.EndDate, period.MainCurrency, period.Role,
+                period.Categories.Select(category => new BudgetPeriodCategoryResponse(category.Id, category.Name,
+                    category.Kind, category.Subcategories.Select(item => new BudgetPeriodSubcategoryResponse(
+                        item.Id, item.Name, item.AllocationAmount)).ToArray(), category.AllocationAmount)).ToArray()));
+        }
+        catch (UnauthenticatedAccountException)
+        {
+            return Results.Problem(statusCode: 401, title: "Sign in to review this budget period.");
         }
     }
 
@@ -329,7 +391,7 @@ public static class ProfileEndpoints
                 profile.Role,
                 profile.Categories.Select(category => new ProfileCategoryDetailsResponse(category.Id, category.Name, category.Kind)).ToArray(),
                 profile.PaymentMethods.Select(method => new ProfilePaymentMethodDetailsResponse(method.Kind)).ToArray(),
-                profile.Tags.Select(tag => new ProfileTagDetailsResponse(tag.Name, tag.Role)).ToArray()));
+                profile.Tags.Select(tag => new ProfileTagDetailsResponse(tag.Name, tag.Role)).ToArray(), profile.FirstPeriodId));
         }
         catch (UnauthenticatedAccountException)
         {

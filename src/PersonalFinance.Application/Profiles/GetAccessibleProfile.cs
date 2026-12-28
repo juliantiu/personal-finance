@@ -13,7 +13,8 @@ public sealed record AccessibleProfileDetails(
     string Role,
     IReadOnlyList<ProfileCategoryDetails> Categories,
     IReadOnlyList<ProfilePaymentMethodDetails> PaymentMethods,
-    IReadOnlyList<ProfileTagDetails> Tags);
+    IReadOnlyList<ProfileTagDetails> Tags,
+    Guid? FirstPeriodId = null);
 
 public interface IProfileDetailsReader
 {

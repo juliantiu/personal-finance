@@ -28,7 +28,9 @@ public sealed class EfProfileDetailsReader(AccountIdentityDbContext database) : 
                     .OrderBy(method => method.Kind).Select(method => new ProfilePaymentMethodDetails(method.Kind)).ToList(),
                 database.Tags.Where(tag => tag.ProfileId == profile.Id)
                     .OrderBy(tag => tag.SystemRole).ThenBy(tag => tag.Name)
-                    .Select(tag => new ProfileTagDetails(tag.Name, tag.SystemRole)).ToList()))
+                    .Select(tag => new ProfileTagDetails(tag.Name, tag.SystemRole)).ToList(),
+                database.BudgetPeriods.Where(period => period.ProfileId == profile.Id)
+                    .Select(period => (Guid?)period.Id).FirstOrDefault()))
             .SingleOrDefaultAsync(cancellationToken);
     }
 }

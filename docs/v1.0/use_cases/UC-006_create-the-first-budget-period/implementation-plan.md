@@ -1,6 +1,6 @@
 # UC-006 — Create the first budget period — Implementation plan
 
-Status: **Phase 1 complete. Phase 2 has not started; its product decisions listed below remain unresolved and require resolution before its concrete plan is approved.**
+Status: **Phases 1 and 2 complete. Phase 3 has not started.**
 
 ## Sources and planning baseline
 
@@ -26,16 +26,16 @@ A current owner or editor with access to a profile can create that profile's fir
 - Do not implement later-period copying, period review/correction, transactions, balances, reports, sharing management, restoration, or currency conversion.
 - A failed or uncertain save is never shown as confirmed. Preserve the draft where safe and require an explicit retry after refreshing or rechecking an uncertain outcome.
 
-## Decisions to resolve before affected implementation
+## Resolved Phase 2 product decisions
 
-These questions are not answered by the current UC-006 specification. Schema proposals and technical-specification suggestions remain proposals unless the user confirms them.
+The following Phase 2 policies were confirmed by the user before implementation. Other schema proposals remain proposals unless separately confirmed.
 
-| Decision | Question to resolve | Gate |
+| Decision | Confirmed rule | Applied in |
 | --- | --- | --- |
-| Period dates | Must the start date be on or before the end date? Are both dates inclusive? The schema proposes `start_date <= end_date` and an inclusive end date, but the UC marks date-validation details open. | Phases 2–3 |
-| Allocation domain and precision | Are allocations required to be nonnegative, and may they be zero? The UC distinguishes zero from omission, while schema A11 proposes nonnegative allocations. What decimal precision/scale and excess-fraction behavior should apply? The technical specification suggests `decimal(19,2)` and rejection rather than rounding, but that is also a proposal. | Phases 2–3 |
-| Empty selections | May a period have no selected categories? May a selected category have no selected subcategories? The logical schema permits the latter, while the UC leaves empty-selection rules open. | Phases 2–3 |
-| First-period race | If two authorized writers submit a first period concurrently, confirm that exactly one succeeds and the other receives a recoverable conflict, leaving no duplicate periods or partial selection rows. | Phase 2 |
+| Period dates | Start date must be on or before end date; both dates are inclusive. | Domain validation, database check, client and API tests |
+| Allocations | Nonnegative; zero is valid; values with more than two decimal places are rounded with midpoint up (for example, `1.245` becomes `1.25`). | Domain normalization and `decimal(38,2)` persistence |
+| Empty selections | At least one category and at least one subcategory belonging to a selected category are required. Other selected categories may have no subcategories. | Domain/application validation |
+| First-period race | Exactly one concurrent owner/editor submission succeeds; the other receives a recoverable conflict and leaves no partial rows. | Serializable transaction and profile-scoped SQL application lock |
 
 Overlapping-period behavior is not needed to create the first period in isolation and remains in UC-007's scope. Do not invent a general overlap prohibition or a date-order tie-break here.
 
@@ -79,7 +79,7 @@ Within each phase, write a focused failing test for the next behavior, confirm t
 
 ### Phase 2 — Create and save a valid first period end to end
 
-**Gate:** Resolve date validation/boundaries, allocation sign and precision, empty-selection behavior, and the concurrent first-period result before presenting this phase for approval.
+**Status: Complete.** The confirmed policies above were implemented through the domain, application, SQL Server persistence, API, and client. Verification details are recorded in [Phase 2 verification](verification-phase-2.md).
 
 - Add the minimal domain period behavior, application command/validation, atomic persistence port, EF mappings and migration, API contract/POST endpoint, and client form/save flow.
 - Support editing the draft dates, selections, and allocations before saving; derive category sums from selected subcategory allocations. Persist only selected categories and subcategories and their allocations, with all amounts in the profile main currency.
@@ -111,7 +111,7 @@ Within each phase, write a focused failing test for the next behavior, confirm t
 
 ## Approval
 
-Phase 1 was separately reviewed, approved, implemented, and verified. This document does not authorize Phase 2; resolve its gated product decisions and approve a concrete Phase 2 plan before implementation under the repository's `AGENTS.md` process.
+Phases 1 and 2 were separately reviewed, approved, implemented, and verified. This document does not authorize Phase 3; review and approve a concrete Phase 3 plan before implementation under the repository's `AGENTS.md` process.
 
-Planning-time verification: **No application code, tests, builds, migrations, or schema changes were run or made while drafting this plan.** Phase 1 verification is recorded in [verification-phase-1.md](verification-phase-1.md).
+Phase 1 verification is recorded in [verification-phase-1.md](verification-phase-1.md). Phase 2 verification is recorded in [verification-phase-2.md](verification-phase-2.md).
 

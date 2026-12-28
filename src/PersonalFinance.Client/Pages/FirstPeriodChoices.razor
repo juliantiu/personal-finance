@@ -34,40 +34,113 @@
     }
     else if (_choices is not null)
     {
-        <MudText Typo="Typo.h4" HtmlTag="h1" GutterBottom="true">First-period choices</MudText>
+        <MudText Typo="Typo.h4" HtmlTag="h1" GutterBottom="true">@(_canWrite ? "Create first budget period" : "First-period choices")</MudText>
         <MudText Typo="Typo.body1">Your access: @RoleLabel(_choices.Role)</MudText>
         <MudPaper Outlined="true" Class="pa-4 mt-4">
             <MudText Typo="Typo.h6" HtmlTag="h2">Budget currency</MudText>
             <MudText>Main currency: @_choices.MainCurrency</MudText>
         </MudPaper>
         <MudPaper Outlined="true" Class="pa-4 mt-4">
-            <MudText Typo="Typo.h6" HtmlTag="h2">Available categories and subcategories</MudText>
+            <MudText Typo="Typo.h6" HtmlTag="h2">@(_canWrite ? "Period dates and selections" : "Available categories and subcategories")</MudText>
+            @if (_canWrite)
+            {
+                <div class="d-flex flex-wrap ga-4 mt-3">
+                    <label>Start date <input aria-label="Start date" type="date" value="@_startDate" @onchange="args => _startDate = args.Value?.ToString() ?? string.Empty" /></label>
+                    <label>End date <input aria-label="End date" type="date" value="@_endDate" @onchange="args => _endDate = args.Value?.ToString() ?? string.Empty" /></label>
+                </div>
+            }
             @if (_choices.Categories.Count == 0)
             {
                 <MudText role="status">No categories or subcategories are currently available to select.</MudText>
             }
             else
             {
-                <ul aria-label="Available first-period categories">
+                <ul aria-label="Available first-period categories" class="mt-3">
                     @foreach (var category in _choices.Categories)
                     {
                         <li @key="category.Id" class="mb-3">
-                            <MudText Typo="Typo.subtitle1">@KindLabel(category.Kind): @category.Name</MudText>
+                            @if (_canWrite)
+                            {
+                                <label>
+                                    <input type="checkbox" aria-label="Select category @category.Name"
+                                           checked="@_selectedCategoryIds.Contains(category.Id)"
+                                           @onchange="args => ToggleCategory(category.Id, args.Value)" />
+                                    <strong>@KindLabel(category.Kind): @category.Name</strong>
+                                </label>
+                            }
+                            else
+                            {
+                                <MudText Typo="Typo.subtitle1">@KindLabel(category.Kind): @category.Name</MudText>
+                            }
                             @if (category.Subcategories.Count > 0)
                             {
                                 <ul aria-label="Available subcategories for @category.Name">
                                     @foreach (var subcategory in category.Subcategories)
                                     {
-                                        <li @key="subcategory.Id">@subcategory.Name</li>
+                                        <li @key="subcategory.Id" class="mb-2">
+                                            @if (_canWrite)
+                                            {
+                                                <label>
+                                                    <input type="checkbox" aria-label="Select subcategory @subcategory.Name"
+                                                           disabled="@(!_selectedCategoryIds.Contains(category.Id))"
+                                                           checked="@_selectedSubcategoryIds.Contains(subcategory.Id)"
+                                                           @onchange="args => ToggleSubcategory(subcategory.Id, args.Value)" />
+                                                    @subcategory.Name
+                                                </label>
+                                                @if (_selectedSubcategoryIds.Contains(subcategory.Id))
+                                                {
+                                                    <label class="ml-3">Allocation (@_choices.MainCurrency)
+                                                        <input aria-label="Allocation for @subcategory.Name" type="number" min="0" step="any"
+                                                               value="@GetAllocationText(subcategory.Id)"
+                                                               @onchange="args => SetAllocationText(subcategory.Id, args.Value)" />
+                                                    </label>
+                                                }
+                                            }
+                                            else
+                                            {
+                                                @subcategory.Name
+                                            }
+                                        </li>
                                     }
                                 </ul>
+                            }
+                            @if (_canWrite && _selectedCategoryIds.Contains(category.Id))
+                            {
+                                <MudText Typo="Typo.body2">Category allocation: @FormatAmount(CategoryAllocation(category)) @_choices.MainCurrency</MudText>
                             }
                         </li>
                     }
                 </ul>
             }
         </MudPaper>
-        <MudText Typo="Typo.body2" Class="mt-4">This page reviews the available choices. Period creation will be available in a later step.</MudText>
+        @if (_canWrite)
+        {
+            <form class="mt-4" @onsubmit="SaveAsync" @onsubmit:preventDefault="true">
+                @if (_saveError is not null)
+                {
+                    <MudAlert Severity="@(_outcomeUncertain ? Severity.Warning : Severity.Error)" role="alert">@_saveError</MudAlert>
+                }
+                @if (_validationMessages.Count > 0)
+                {
+                    <ul role="alert" aria-label="Period validation errors">
+                        @foreach (var message in _validationMessages) { <li>@message</li> }
+                    </ul>
+                }
+                <MudButton ButtonType="ButtonType.Submit" Variant="Variant.Filled" Color="Color.Primary" Disabled="@(_saving || _outcomeUncertain)">
+                    @(_saving ? "Saving…" : "Save first budget period")
+                </MudButton>
+                @if (_outcomeUncertain)
+                {
+                    <MudButton OnClick="CheckSaveStatusAsync" Disabled="_checkingOutcome" Variant="Variant.Outlined" Class="ml-2">
+                        @(_checkingOutcome ? "Checking…" : "Check save status")
+                    </MudButton>
+                }
+            </form>
+        }
+        else
+        {
+            <MudText Typo="Typo.body2" Class="mt-4">View-only access cannot create a budget period.</MudText>
+        }
         <MudButton Href="@($"/budget-profiles/{ProfileId}")" Variant="Variant.Outlined" Color="Color.Primary" Class="mt-4">Back to profile</MudButton>
     }
 </MudContainer>
@@ -79,9 +152,20 @@
     private CancellationTokenSource? _activeLoad;
     private int _loadGeneration;
     private FirstPeriodChoicesResponse? _choices;
+    private readonly HashSet<Guid> _selectedCategoryIds = [];
+    private readonly HashSet<Guid> _selectedSubcategoryIds = [];
+    private readonly Dictionary<Guid, string> _allocationTexts = [];
+    private string _startDate = DateTime.Today.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+    private string _endDate = DateTime.Today.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
     private bool _loading;
     private bool _error;
     private bool _unavailable;
+    private bool _saving;
+    private bool _checkingOutcome;
+    private bool _outcomeUncertain;
+    private string? _saveError;
+    private readonly List<string> _validationMessages = [];
+    private bool _canWrite => _choices?.Role is "owner" or "editor";
 
     protected override Task OnParametersSetAsync() => LoadAsync();
 
@@ -97,6 +181,12 @@
         _error = false;
         _unavailable = false;
         _choices = null;
+        _selectedCategoryIds.Clear();
+        _selectedSubcategoryIds.Clear();
+        _allocationTexts.Clear();
+        _saveError = null;
+        _validationMessages.Clear();
+        _outcomeUncertain = false;
         var cancellationToken = requestCancellation.Token;
         try
         {
@@ -133,7 +223,6 @@
         }
     }
 
-    // Comment ID: METHOD-072. Converts the server's category kind into readable setup-page text.
     private static string KindLabel(string kind) => kind switch
     {
         "income" => "Income",
@@ -142,7 +231,6 @@
         _ => "Category"
     };
 
-    // Comment ID: METHOD-073. Converts the profile role into readable access text.
     private static string RoleLabel(string role) => role switch
     {
         "owner" => "Owner",
@@ -151,11 +239,220 @@
         _ => "Unavailable"
     };
 
-    // Comment ID: METHOD-074. Cancels outstanding choice requests when the page is disposed.
+    private void ToggleCategory(Guid categoryId, object? value)
+    {
+        if (value is true)
+        {
+            _selectedCategoryIds.Add(categoryId);
+            return;
+        }
+        _selectedCategoryIds.Remove(categoryId);
+        var category = _choices?.Categories.SingleOrDefault(item => item.Id == categoryId);
+        if (category is null) return;
+        foreach (var child in category.Subcategories) _selectedSubcategoryIds.Remove(child.Id);
+    }
+
+    private void ToggleSubcategory(Guid subcategoryId, object? value)
+    {
+        if (value is true) _selectedSubcategoryIds.Add(subcategoryId);
+        else _selectedSubcategoryIds.Remove(subcategoryId);
+    }
+
+    private void SetAllocationText(Guid subcategoryId, object? value) =>
+        _allocationTexts[subcategoryId] = Convert.ToString(value, System.Globalization.CultureInfo.InvariantCulture) ?? string.Empty;
+
+    private string GetAllocationText(Guid subcategoryId) => _allocationTexts.TryGetValue(subcategoryId, out var value) ? value : "0.00";
+
+    private decimal CategoryAllocation(FirstPeriodCategoryChoiceResponse category) =>
+        category.Subcategories.Where(item => _selectedSubcategoryIds.Contains(item.Id))
+            .Select(item => decimal.TryParse(GetAllocationText(item.Id), System.Globalization.NumberStyles.Number,
+                System.Globalization.CultureInfo.InvariantCulture, out var amount) && amount >= 0
+                    ? decimal.Round(amount, 2, MidpointRounding.AwayFromZero) : 0m).Sum();
+
+    private async Task SaveAsync()
+    {
+        if (_choices is null || !_canWrite || _saving || _outcomeUncertain) return;
+        _saveError = null;
+        _outcomeUncertain = false;
+        _validationMessages.Clear();
+        var startIsValid = DateOnly.TryParseExact(_startDate, "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture,
+            System.Globalization.DateTimeStyles.None, out var startDate);
+        var endIsValid = DateOnly.TryParseExact(_endDate, "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture,
+            System.Globalization.DateTimeStyles.None, out var endDate);
+        if (!startIsValid || !endIsValid || (startIsValid && endIsValid && startDate > endDate))
+            _validationMessages.Add("Enter a start date on or before the end date.");
+        if (_selectedCategoryIds.Count == 0) _validationMessages.Add("Select at least one category.");
+        if (_selectedSubcategoryIds.Count == 0) _validationMessages.Add("Select at least one subcategory.");
+
+        var allocations = new Dictionary<Guid, decimal>();
+        foreach (var subcategoryId in _selectedSubcategoryIds)
+        {
+            if (!decimal.TryParse(GetAllocationText(subcategoryId), System.Globalization.NumberStyles.Number,
+                    System.Globalization.CultureInfo.InvariantCulture, out var amount) || amount < 0)
+                _validationMessages.Add("Enter a nonnegative allocation for every selected subcategory.");
+            else allocations[subcategoryId] = amount;
+        }
+        if (_validationMessages.Count > 0) return;
+
+        var requestBody = new CreateFirstBudgetPeriodRequest(startDate, endDate,
+            _choices.Categories.Where(category => _selectedCategoryIds.Contains(category.Id))
+                .Select(category => new CreateFirstPeriodCategoryRequest(category.Id,
+                    category.Subcategories.Where(subcategory => _selectedSubcategoryIds.Contains(subcategory.Id))
+                        .Select(subcategory => new CreateFirstPeriodSubcategoryRequest(subcategory.Id,
+                            allocations[subcategory.Id])).ToArray())).ToArray());
+        _saving = true;
+        var postStarted = false;
+        try
+        {
+            var token = await GetAntiforgeryTokenAsync();
+            if (token is null) return;
+            using var request = new HttpRequestMessage(HttpMethod.Post, $"api/budget-profiles/{ProfileId}/periods")
+            {
+                Content = JsonContent.Create(requestBody)
+            };
+            request.SetBrowserRequestCredentials(BrowserRequestCredentials.Include);
+            request.Headers.Add("X-CSRF-TOKEN", token);
+            postStarted = true;
+            using var response = await Http.SendAsync(request, _lifetime.Token);
+            if (response.StatusCode == HttpStatusCode.Unauthorized)
+            {
+                Authentication.NotifySignedOut();
+                Navigation.NavigateTo($"/login?returnUrl={Uri.EscapeDataString($"/budget-profiles/{ProfileId}/first-period-choices")}", replace: true);
+                return;
+            }
+            if (response.StatusCode == HttpStatusCode.BadRequest)
+            {
+                await ReadValidationMessagesAsync(response);
+                return;
+            }
+            if (!response.IsSuccessStatusCode)
+            {
+                _saveError = await ReadProblemTitleAsync(response,
+                    "We couldn't save the period. Your draft is still available; review the latest choices before trying again.");
+                _outcomeUncertain = (int)response.StatusCode >= 500;
+                return;
+            }
+            var created = await response.Content.ReadFromJsonAsync<CreatedBudgetPeriodResponse>(cancellationToken: _lifetime.Token);
+            if (created is null)
+            {
+                _outcomeUncertain = true;
+                _saveError = "The save response was incomplete. Check the profile to see whether the period was created before retrying.";
+                return;
+            }
+            Navigation.NavigateTo($"/budget-profiles/{ProfileId}/periods/{created.PeriodId}");
+        }
+        catch (OperationCanceledException) when (_lifetime.IsCancellationRequested) { }
+        catch (Exception exception) when (exception is HttpRequestException or OperationCanceledException or JsonException)
+        {
+            _outcomeUncertain = postStarted;
+            _saveError = postStarted
+                ? "We couldn't confirm whether the period was saved. Check the profile before retrying; your draft is still here."
+                : "We couldn't prepare the secure save request. Your draft is still here; please try again.";
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    private async Task<string?> GetAntiforgeryTokenAsync()
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Get, "api/auth/antiforgery");
+        request.SetBrowserRequestCredentials(BrowserRequestCredentials.Include);
+        using var response = await Http.SendAsync(request, _lifetime.Token);
+        if (response.StatusCode == HttpStatusCode.Unauthorized)
+        {
+            Authentication.NotifySignedOut();
+            Navigation.NavigateTo($"/login?returnUrl={Uri.EscapeDataString($"/budget-profiles/{ProfileId}/first-period-choices")}", replace: true);
+            return null;
+        }
+        response.EnsureSuccessStatusCode();
+        var proof = await response.Content.ReadFromJsonAsync<AntiforgeryProof>(cancellationToken: _lifetime.Token);
+        return string.IsNullOrWhiteSpace(proof?.RequestToken) ? throw new JsonException("Missing request proof.") : proof.RequestToken;
+    }
+
+    // Comment ID: METHOD-233. Reads the profile after an uncertain save and enables retry only when no period exists.
+    private async Task CheckSaveStatusAsync()
+    {
+        if (!_outcomeUncertain || _checkingOutcome) return;
+        _checkingOutcome = true;
+        _saveError = null;
+        try
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Get, $"api/budget-profiles/{ProfileId}");
+            request.SetBrowserRequestCredentials(BrowserRequestCredentials.Include);
+            using var response = await Http.SendAsync(request, _lifetime.Token);
+            if (response.StatusCode == HttpStatusCode.Unauthorized)
+            {
+                Authentication.NotifySignedOut();
+                Navigation.NavigateTo($"/login?returnUrl={Uri.EscapeDataString($"/budget-profiles/{ProfileId}/first-period-choices")}", replace: true);
+                return;
+            }
+            if (response.StatusCode == HttpStatusCode.NotFound)
+            {
+                _saveError = "The profile is unavailable or access was removed. Your draft remains here.";
+                return;
+            }
+            response.EnsureSuccessStatusCode();
+            var profile = await response.Content.ReadFromJsonAsync<ProfileDetailsResponse>(cancellationToken: _lifetime.Token)
+                ?? throw new JsonException("The profile status is missing.");
+            if (profile.FirstPeriodId is Guid periodId)
+            {
+                Navigation.NavigateTo($"/budget-profiles/{ProfileId}/periods/{periodId}");
+                return;
+            }
+            _outcomeUncertain = false;
+            _saveError = "No first period was found. Your draft is still available; review it before explicitly saving again.";
+        }
+        catch (OperationCanceledException) when (_lifetime.IsCancellationRequested) { }
+        catch (Exception exception) when (exception is HttpRequestException or OperationCanceledException or JsonException)
+        {
+            _saveError = "We couldn't check the profile yet. Your draft remains here; try checking the status again.";
+        }
+        finally
+        {
+            _checkingOutcome = false;
+        }
+    }
+
+    private async Task ReadValidationMessagesAsync(HttpResponseMessage response)
+    {
+        try
+        {
+            using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync(_lifetime.Token));
+            if (document.RootElement.TryGetProperty("errors", out var errors))
+            {
+                foreach (var field in errors.EnumerateObject())
+                    foreach (var message in field.Value.EnumerateArray())
+                        if (message.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(message.GetString()))
+                            _validationMessages.Add(message.GetString()!);
+            }
+        }
+        catch (JsonException) { }
+        if (_validationMessages.Count == 0)
+            _saveError = await ReadProblemTitleAsync(response, "Review the period dates and allocations.");
+    }
+
+    private static async Task<string> ReadProblemTitleAsync(HttpResponseMessage response, string fallback)
+    {
+        try
+        {
+            using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+            if (document.RootElement.TryGetProperty("title", out var title) && title.ValueKind == JsonValueKind.String
+                && !string.IsNullOrWhiteSpace(title.GetString())) return title.GetString()!;
+        }
+        catch (JsonException) { }
+        return fallback;
+    }
+
+    private static string FormatAmount(decimal amount) => amount.ToString("0.00", System.Globalization.CultureInfo.CurrentCulture);
+
     public void Dispose()
     {
         _activeLoad?.Cancel();
         _lifetime.Cancel();
         _lifetime.Dispose();
     }
+
+    private sealed record AntiforgeryProof(string? RequestToken);
 }

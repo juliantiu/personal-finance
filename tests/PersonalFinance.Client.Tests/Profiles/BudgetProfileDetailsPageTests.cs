@@ -41,6 +41,21 @@ public sealed class BudgetProfileDetailsPageTests
     }
 
     [Fact]
+    public async Task Profile_page_opens_the_saved_first_period_when_one_exists()
+    {
+        var id = Guid.NewGuid();
+        var periodId = Guid.NewGuid();
+        var handler = new StubHandler(id) { FirstPeriodId = periodId };
+        await using var context = CreateContext(handler, $"/budget-profiles/{id}");
+
+        var page = context.Render<App>();
+
+        page.WaitForAssertion(() => Assert.Contains("Open first period", page.Markup));
+        Assert.Contains($"href=\"/budget-profiles/{id}/periods/{periodId}\"", page.Markup);
+        Assert.DoesNotContain("Set up first budget period", page.Markup);
+    }
+
+    [Fact]
     public async Task Owner_sees_loading_then_populated_participant_list()
     {
         var id = Guid.NewGuid();
@@ -268,6 +283,7 @@ public sealed class BudgetProfileDetailsPageTests
     {
         public bool NotFound { get; init; }
         public bool Unauthorized { get; init; }
+        public Guid? FirstPeriodId { get; init; }
         public string? Path { get; private set; }
         public bool CredentialsIncluded { get; private set; }
 
@@ -283,7 +299,7 @@ public sealed class BudgetProfileDetailsPageTests
             if (NotFound) return Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotFound));
             var details = new ProfileDetailsResponse(id, "Shared home", "GBP", ["USD"], "view_only",
                 [new ProfileCategoryDetailsResponse(Guid.NewGuid(), "Income", "income"), new ProfileCategoryDetailsResponse(Guid.NewGuid(), "Savings", "savings"), new ProfileCategoryDetailsResponse(Guid.NewGuid(), "Debt", "debt")],
-                [new ProfilePaymentMethodDetailsResponse("cash")], [new ProfileTagDetailsResponse("IOU", "iou")]);
+                [new ProfilePaymentMethodDetailsResponse("cash")], [new ProfileTagDetailsResponse("IOU", "iou")], FirstPeriodId);
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(details) });
         }
     }

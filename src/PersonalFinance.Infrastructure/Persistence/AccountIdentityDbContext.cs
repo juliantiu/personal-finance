@@ -20,6 +20,9 @@ public sealed class AccountIdentityDbContext(DbContextOptions<AccountIdentityDbC
     public DbSet<SavingsPlanRecord> SavingsPlans => Set<SavingsPlanRecord>();
     public DbSet<PaymentMethodRecord> PaymentMethods => Set<PaymentMethodRecord>();
     public DbSet<TagRecord> Tags => Set<TagRecord>();
+    public DbSet<BudgetPeriodRecord> BudgetPeriods => Set<BudgetPeriodRecord>();
+    public DbSet<PeriodCategoryRecord> PeriodCategories => Set<PeriodCategoryRecord>();
+    public DbSet<PeriodSubcategoryRecord> PeriodSubcategories => Set<PeriodSubcategoryRecord>();
 
     protected override void OnModelCreating(ModelBuilder builder)
     {
@@ -27,6 +30,7 @@ public sealed class AccountIdentityDbContext(DbContextOptions<AccountIdentityDbC
         builder.ConfigureProfileList();
         builder.ConfigureProfileCreation();
         builder.ConfigureProfileSubcategories();
+        builder.ConfigureBudgetPeriods();
 
         builder.UseOpenIddict();
 
