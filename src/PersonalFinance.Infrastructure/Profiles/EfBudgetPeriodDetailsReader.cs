@@ -4,8 +4,15 @@ using PersonalFinance.Infrastructure.Persistence;
 
 namespace PersonalFinance.Infrastructure.Profiles;
 
+<<<<<<< HEAD
 public sealed class EfBudgetPeriodDetailsReader(AccountIdentityDbContext database) : IBudgetPeriodDetailsReader
 {
+=======
+// Comment ID: CLASS-214. Reads saved period allocations only for participants with current profile access.
+public sealed class EfBudgetPeriodDetailsReader(AccountIdentityDbContext database) : IBudgetPeriodDetailsReader
+{
+    // Comment ID: METHOD-213. Loads persisted period dates and selected rows, deriving category sums from child amounts.
+>>>>>>> 9d053a8ffa896e2c6fb66cf76f3820e30eadda6f
     public async Task<AccessibleBudgetPeriod?> GetAsync(Guid accountId, Guid profileId, Guid periodId,
         CancellationToken cancellationToken)
     {
