@@ -61,6 +61,8 @@ public static class DependencyInjection
         services.AddScoped<IProfileAccessRemovalStore, EfProfileAccessRemovalStore>();
         services.AddScoped<IProfileCurrencySettingsReader, EfProfileCurrencySettingsReader>();
         services.AddScoped<IFirstPeriodChoicesReader, EfFirstPeriodChoicesReader>();
+        services.AddScoped<IFirstBudgetPeriodWriter, EfFirstBudgetPeriodWriter>();
+        services.AddScoped<IBudgetPeriodDetailsReader, EfBudgetPeriodDetailsReader>();
         services.AddScoped<IProfileCategoriesReader, EfProfileCategoriesReader>();
         services.AddScoped<IProfileCreationStore, EfProfileCreationStore>();
         services.AddScoped<IProfileCategoryWriter, EfProfileCategoryWriter>();

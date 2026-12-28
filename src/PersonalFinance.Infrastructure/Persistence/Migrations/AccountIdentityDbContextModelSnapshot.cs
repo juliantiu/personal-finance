@@ -413,6 +413,31 @@ namespace PersonalFinance.Infrastructure.Persistence.Migrations
                     b.ToTable("BffSessions", (string)null);
                 });
 
+            modelBuilder.Entity("PersonalFinance.Infrastructure.Persistence.Profiles.BudgetPeriodRecord", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateOnly>("EndDate")
+                        .HasColumnType("date");
+
+                    b.Property<Guid>("ProfileId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateOnly>("StartDate")
+                        .HasColumnType("date");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ProfileId");
+
+                    b.ToTable("BudgetPeriods", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_BudgetPeriods_DateRange", "[StartDate] <= [EndDate]");
+                        });
+                });
+
             modelBuilder.Entity("PersonalFinance.Infrastructure.Persistence.Profiles.BudgetProfileRecord", b =>
                 {
                     b.Property<Guid>("Id")
@@ -545,6 +570,42 @@ namespace PersonalFinance.Infrastructure.Persistence.Migrations
                     b.ToTable("PaymentMethods", null, t =>
                         {
                             t.HasCheckConstraint("CK_PaymentMethods_Kind", "[Kind] = 'cash'");
+                        });
+                });
+
+            modelBuilder.Entity("PersonalFinance.Infrastructure.Persistence.Profiles.PeriodCategoryRecord", b =>
+                {
+                    b.Property<Guid>("PeriodId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("CategoryId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("PeriodId", "CategoryId");
+
+                    b.HasIndex("CategoryId");
+
+                    b.ToTable("PeriodCategories", (string)null);
+                });
+
+            modelBuilder.Entity("PersonalFinance.Infrastructure.Persistence.Profiles.PeriodSubcategoryRecord", b =>
+                {
+                    b.Property<Guid>("PeriodId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("SubcategoryId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<decimal>("AllocationAmount")
+                        .HasColumnType("decimal(38,2)");
+
+                    b.HasKey("PeriodId", "SubcategoryId");
+
+                    b.HasIndex("SubcategoryId");
+
+                    b.ToTable("PeriodSubcategories", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_PeriodSubcategories_AllocationAmount", "[AllocationAmount] >= 0");
                         });
                 });
 
@@ -727,6 +788,15 @@ namespace PersonalFinance.Infrastructure.Persistence.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("PersonalFinance.Infrastructure.Persistence.Profiles.BudgetPeriodRecord", b =>
+                {
+                    b.HasOne("PersonalFinance.Infrastructure.Persistence.Profiles.BudgetProfileRecord", null)
+                        .WithMany()
+                        .HasForeignKey("ProfileId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("PersonalFinance.Infrastructure.Persistence.Profiles.BudgetProfileRecord", b =>
                 {
                     b.HasOne("PersonalFinance.Infrastructure.Persistence.Profiles.CurrencyRecord", null)
@@ -757,6 +827,36 @@ namespace PersonalFinance.Infrastructure.Persistence.Migrations
                         .WithMany()
                         .HasForeignKey("ProfileId")
                         .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("PersonalFinance.Infrastructure.Persistence.Profiles.PeriodCategoryRecord", b =>
+                {
+                    b.HasOne("PersonalFinance.Infrastructure.Persistence.Profiles.CategoryRecord", null)
+                        .WithMany()
+                        .HasForeignKey("CategoryId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+
+                    b.HasOne("PersonalFinance.Infrastructure.Persistence.Profiles.BudgetPeriodRecord", null)
+                        .WithMany()
+                        .HasForeignKey("PeriodId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("PersonalFinance.Infrastructure.Persistence.Profiles.PeriodSubcategoryRecord", b =>
+                {
+                    b.HasOne("PersonalFinance.Infrastructure.Persistence.Profiles.BudgetPeriodRecord", null)
+                        .WithMany()
+                        .HasForeignKey("PeriodId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("PersonalFinance.Infrastructure.Persistence.Profiles.SubcategoryRecord", null)
+                        .WithMany()
+                        .HasForeignKey("SubcategoryId")
+                        .OnDelete(DeleteBehavior.NoAction)
                         .IsRequired();
                 });
 

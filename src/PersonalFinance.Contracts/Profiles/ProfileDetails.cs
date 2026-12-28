@@ -14,4 +14,13 @@ public sealed record ProfileDetailsResponse(
     string Role,
     IReadOnlyList<ProfileCategoryDetailsResponse> Categories,
     IReadOnlyList<ProfilePaymentMethodDetailsResponse> PaymentMethods,
-    IReadOnlyList<ProfileTagDetailsResponse> Tags);
+    IReadOnlyList<ProfileTagDetailsResponse> Tags,
+    Guid? FirstPeriodId = null);
+
+public sealed record BudgetPeriodSubcategoryResponse(Guid Id, string Name, decimal AllocationAmount);
+
+public sealed record BudgetPeriodCategoryResponse(Guid Id, string Name, string Kind,
+    IReadOnlyList<BudgetPeriodSubcategoryResponse> Subcategories, decimal AllocationAmount);
+
+public sealed record BudgetPeriodResponse(Guid Id, Guid ProfileId, DateOnly StartDate, DateOnly EndDate,
+    string MainCurrency, string Role, IReadOnlyList<BudgetPeriodCategoryResponse> Categories);
