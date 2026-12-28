@@ -12,7 +12,7 @@ namespace PersonalFinance.EndToEndTests;
 public sealed class ProfileCategoriesBrowserTests
 {
     [Fact]
-    public async Task Profile_link_opens_first_period_choices_with_only_active_items_and_main_currency()
+    public async Task Writer_creates_and_opens_first_period_with_only_active_items_and_main_currency()
     {
         await using var browser = await BrowserSession.StartAsync();
         Guid accountId;
@@ -52,15 +52,33 @@ public sealed class ProfileCategoriesBrowserTests
         await page.GetByRole(AriaRole.Link, new() { Name = "Back to profile", Exact = true }).ClickAsync();
         await Expect(page).ToHaveURLAsync(profileUrl);
         await Expect(page.GetByRole(AriaRole.Heading, new() { Name = "First period", Exact = true })).ToBeVisibleAsync();
-        await Expect(page.GetByRole(AriaRole.Link, new() { Name = "Review first-period choices", Exact = true })).ToBeVisibleAsync();
-        await page.GetByRole(AriaRole.Link, new() { Name = "Review first-period choices", Exact = true }).ClickAsync();
+        await Expect(page.GetByRole(AriaRole.Link, new() { Name = "Set up first budget period", Exact = true })).ToBeVisibleAsync();
+        await page.GetByRole(AriaRole.Link, new() { Name = "Set up first budget period", Exact = true }).ClickAsync();
         await Expect(page).ToHaveURLAsync(choicesUrl);
         await Expect(page.GetByText("Main currency: GBP", new() { Exact = true })).ToBeVisibleAsync();
         await Expect(page.GetByRole(AriaRole.List, new() { Name = "Available first-period categories", Exact = true })).ToContainTextAsync("Household");
         await Expect(page.GetByText("Groceries", new() { Exact = true })).ToBeVisibleAsync();
         await Expect(page.GetByText("Retired", new() { Exact = true })).ToHaveCountAsync(0);
         await Expect(page.GetByText("Old groceries", new() { Exact = true })).ToHaveCountAsync(0);
-        await Expect(page.GetByRole(AriaRole.Button, new() { Name = "Save", Exact = true })).ToHaveCountAsync(0);
+        await page.GetByLabel("Select category Household").CheckAsync();
+        await page.GetByLabel("Select subcategory Groceries").CheckAsync();
+        await page.GetByLabel("Start date").FillAsync("2026-11-01");
+        await page.GetByLabel("End date").FillAsync("2026-11-30");
+        await page.GetByLabel("Allocation for Groceries").FillAsync("12.345");
+        var saved = page.WaitForResponseAsync(response => response.Url.EndsWith($"/api/budget-profiles/{profileId}/periods", StringComparison.Ordinal)
+            && response.Request.Method == "POST");
+        await page.GetByRole(AriaRole.Button, new() { Name = "Save first budget period", Exact = true }).ClickAsync();
+        var saveResponse = await saved;
+        Assert.Equal(201, (int)saveResponse.Status);
+        var created = await saveResponse.JsonAsync() ?? throw new InvalidOperationException("The create response did not include a period identity.");
+        var periodId = Guid.Parse(created.GetProperty("periodId").GetString()!);
+        var periodUrl = browser.ClientUrl + $"/budget-profiles/{profileId}/periods/{periodId}";
+        await Expect(page).ToHaveURLAsync(periodUrl);
+        await Expect(page.GetByText("Main currency: GBP", new() { Exact = true })).ToBeVisibleAsync();
+        await Expect(page.GetByText("Groceries — 12.35 GBP", new() { Exact = true })).ToBeVisibleAsync();
+        await page.GetByRole(AriaRole.Link, new() { Name = "Back to profile", Exact = true }).ClickAsync();
+        await Expect(page).ToHaveURLAsync(profileUrl);
+        await Expect(page.GetByRole(AriaRole.Link, new() { Name = "Open first period", Exact = true })).ToBeVisibleAsync();
         Assert.Empty(browser.PageErrors);
     }
 

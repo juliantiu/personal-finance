@@ -19,7 +19,7 @@ public sealed class FirstPeriodChoicesPageTests
     [InlineData("owner", "Owner")]
     [InlineData("editor", "Editor")]
     [InlineData("view_only", "View only")]
-    public async Task Participants_can_review_currency_and_selectable_items_without_a_save_action(string role, string label)
+    public async Task Participants_see_authoritative_choices_and_only_writers_get_the_save_form(string role, string label)
     {
         var id = Guid.NewGuid();
         var handler = new ChoicesHandler((_, _) => Task.FromResult(Choices(id, role)));
@@ -31,9 +31,76 @@ public sealed class FirstPeriodChoicesPageTests
         Assert.Contains("Your access: " + label, page.Markup);
         Assert.Contains("Main currency: EUR", page.Markup);
         Assert.Contains("Income: Income", page.Markup);
-        Assert.DoesNotContain("Save", page.Markup, StringComparison.OrdinalIgnoreCase);
+        if (role == "view_only") Assert.DoesNotContain("Save first budget period", page.Markup);
+        else Assert.Contains("Save first budget period", page.Markup);
         Assert.True(handler.CredentialsIncluded);
         Assert.Equal($"/api/budget-profiles/{id}/first-period-choices", handler.Paths.Single());
+    }
+
+    [Fact]
+    public async Task Writer_can_edit_the_period_and_successful_save_opens_the_saved_period()
+    {
+        var profileId = Guid.NewGuid();
+        var periodId = Guid.NewGuid();
+        var handler = new ChoicesHandler((id, _) => Task.FromResult(Choices(id, "owner")),
+            _ => new HttpResponseMessage(HttpStatusCode.Created)
+            {
+                Content = JsonContent.Create(new PersonalFinance.Contracts.Profiles.CreatedBudgetPeriodResponse(periodId, profileId))
+            });
+        await using var context = CreateContext(handler, profileId);
+        var page = context.Render<App>();
+        page.WaitForAssertion(() => Assert.Contains("Save first budget period", page.Markup));
+
+        page.Find("input[aria-label='Select category Income']").Change(true);
+        page.Find("input[aria-label='Select subcategory Salary']").Change(true);
+        page.Find("input[aria-label='Allocation for Salary']").Change("1.245");
+        page.Find("button[type='submit']").Click();
+
+        page.WaitForAssertion(() => Assert.EndsWith($"/budget-profiles/{profileId}/periods/{periodId}",
+            context.Services.GetRequiredService<NavigationManager>().Uri));
+        Assert.True(handler.CredentialsIncluded);
+        Assert.NotNull(handler.PostedBody);
+        using var posted = System.Text.Json.JsonDocument.Parse(handler.PostedBody!);
+        var allocation = posted.RootElement.GetProperty("categories")[0].GetProperty("subcategories")[0]
+            .GetProperty("allocationAmount").GetDecimal();
+        Assert.Equal(1.245m, allocation);
+    }
+
+    [Fact]
+    public async Task Uncertain_save_requires_a_status_check_before_explicit_retry_and_keeps_the_draft()
+    {
+        var profileId = Guid.NewGuid();
+        var periodId = Guid.NewGuid();
+        var postCount = 0;
+        var handler = new ChoicesHandler((id, _) => Task.FromResult(Choices(id, "owner")),
+            _ => ++postCount == 1
+                ? throw new HttpRequestException("The response was lost.")
+                : new HttpResponseMessage(HttpStatusCode.Created)
+                {
+                    Content = JsonContent.Create(new PersonalFinance.Contracts.Profiles.CreatedBudgetPeriodResponse(periodId, profileId))
+                });
+        await using var context = CreateContext(handler, profileId);
+        var page = context.Render<App>();
+        page.WaitForAssertion(() => Assert.Contains("Save first budget period", page.Markup));
+        page.Find("input[aria-label='Select category Income']").Change(true);
+        page.Find("input[aria-label='Select subcategory Salary']").Change(true);
+        page.Find("input[aria-label='Allocation for Salary']").Change("8.25");
+
+        page.Find("button[type='submit']").Click();
+        page.WaitForAssertion(() => Assert.Contains("We couldn't confirm whether the period was saved", page.Markup));
+        Assert.True(page.Find("button[type='submit']").HasAttribute("disabled"));
+        Assert.Equal(1, handler.PostCount);
+
+        page.FindAll("button").Single(button => button.TextContent.Contains("Check save status", StringComparison.Ordinal)).Click();
+        page.WaitForAssertion(() => Assert.Contains("No first period was found", page.Markup));
+        Assert.Equal("8.25", page.Find("input[aria-label='Allocation for Salary']").GetAttribute("value"));
+        Assert.False(page.Find("button[type='submit']").HasAttribute("disabled"));
+        Assert.Equal(1, handler.PostCount);
+
+        page.Find("button[type='submit']").Click();
+        page.WaitForAssertion(() => Assert.EndsWith($"/budget-profiles/{profileId}/periods/{periodId}",
+            context.Services.GetRequiredService<NavigationManager>().Uri));
+        Assert.Equal(2, handler.PostCount);
     }
 
     [Fact]
@@ -158,10 +225,13 @@ public sealed class FirstPeriodChoicesPageTests
         return context;
     }
 
-    private sealed class ChoicesHandler(Func<Guid, int, Task<HttpResponseMessage>> respond) : HttpMessageHandler
+    private sealed class ChoicesHandler(Func<Guid, int, Task<HttpResponseMessage>> respond,
+        Func<HttpRequestMessage, HttpResponseMessage>? postRespond = null) : HttpMessageHandler
     {
         public List<string> Paths { get; } = [];
         public bool CredentialsIncluded { get; private set; }
+        public string? PostedBody { get; private set; }
+        public int PostCount { get; private set; }
 
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
@@ -169,10 +239,31 @@ public sealed class FirstPeriodChoicesPageTests
                 return new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(new { authenticated = true, email = "person@example.test" }) };
             if (request.RequestUri.AbsolutePath == "/api/auth/antiforgery")
                 return new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(new { requestToken = "synthetic-csrf" }) };
-            var id = Guid.Parse(request.RequestUri.Segments[^2].TrimEnd('/'));
             Paths.Add(request.RequestUri.AbsolutePath);
             CredentialsIncluded = request.Options.TryGetValue(new HttpRequestOptionsKey<IDictionary<string, object>>("WebAssemblyFetchOptions"), out var options)
                 && options.TryGetValue("credentials", out var credentials) && Equals(credentials, "include");
+            if (request.Method == HttpMethod.Post)
+            {
+                PostCount++;
+                PostedBody = await request.Content!.ReadAsStringAsync(cancellationToken);
+                return postRespond?.Invoke(request) ?? new HttpResponseMessage(HttpStatusCode.BadRequest);
+            }
+            if (request.RequestUri.AbsolutePath.Trim('/').Split('/').Length == 3)
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = JsonContent.Create(new PersonalFinance.Contracts.Profiles.ProfileDetailsResponse(
+                        Guid.Parse(request.RequestUri.Segments[^1].TrimEnd('/')), "Profile", "GBP", [], "owner", [], [], [], null))
+                };
+            if (request.RequestUri.AbsolutePath.Contains("/periods/", StringComparison.Ordinal))
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = JsonContent.Create(new
+                    {
+                        id = Guid.NewGuid(), profileId = Guid.Parse(request.RequestUri.Segments[3].TrimEnd('/')), startDate = "2026-11-21", endDate = "2026-11-21",
+                        mainCurrency = "GBP", role = "owner", categories = Array.Empty<object>()
+                    })
+                };
+            var id = Guid.Parse(request.RequestUri.Segments[^2].TrimEnd('/'));
             return await respond(id, Paths.Count);
         }
     }
