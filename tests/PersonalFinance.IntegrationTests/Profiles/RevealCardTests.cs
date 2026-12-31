@@ -1,8 +1,11 @@
 using System.Net;
 using System.Net.Http.Json;
+using System.Security.Cryptography;
 using System.Text.Json;
 using Microsoft.AspNetCore.DataProtection;
+using Microsoft.AspNetCore.DataProtection.KeyManagement;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using PersonalFinance.Application.Accounts;
@@ -174,24 +177,99 @@ public sealed class RevealCardTests
         }
     }
 
-    [Fact]
-    public async Task Persistent_keys_reveal_the_same_card_through_http_after_restart()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Persistent_keys_reveal_the_same_card_through_http_after_restart(bool rotateProtectionKey)
     {
         using var keys = new TestKeyMaterial();
         var database = "PersonalFinance_UC001_Test_" + Guid.NewGuid().ToString("N");
         Guid profile, card, account;
-        await using (var first = new AccountTestHost { DatabaseName = database, UsePersistentKeys = true, Settings = keys.Settings, DeleteDatabaseOnDispose = false })
+        Guid? rotatedKeyId = null;
+        Guid[] originalKeyIds = [];
+        await using (var first = new AccountTestHost { DatabaseName = database, UsePersistentKeys = true, Settings = keys.Settings })
         {
             var setup = await Setup(first);
             using var client = setup.Client;
             profile = setup.Profile; card = setup.Card; account = setup.Account;
+            if (rotateProtectionKey)
+            {
+                var manager = first.Services.GetRequiredService<IKeyManager>();
+                originalKeyIds = manager.GetAllKeys().Select(key => key.KeyId).ToArray();
+                Assert.NotEmpty(originalKeyIds);
+                var activation = DateTimeOffset.UtcNow;
+                rotatedKeyId = manager.CreateNewKey(activation, activation.AddDays(90)).KeyId;
+            }
+            first.DeleteDatabaseOnDispose = false;
         }
         await using var restarted = new AccountTestHost { DatabaseName = database, UsePersistentKeys = true, Settings = keys.Settings };
+        await restarted.MigrateAsync();
+        if (rotatedKeyId is { } newKeyId)
+        {
+            var retainedKeys = restarted.Services.GetRequiredService<IKeyManager>().GetAllKeys();
+            Assert.Contains(retainedKeys, key => key.KeyId == newKeyId && !key.IsRevoked);
+            Assert.All(originalKeyIds, id => Assert.Contains(retainedKeys, key => key.KeyId == id && !key.IsRevoked));
+            var ciphertext = await restarted.WithDatabaseAsync(db => db.PaymentMethods.Where(row => row.Id == card)
+                .Select(row => row.ProtectedNumber!).SingleAsync(TestContext.Current.CancellationToken));
+            var protector = restarted.Services.GetRequiredService<IDataProtectionProvider>()
+                .CreateProtector("PersonalFinance.CardNumber", "v1", profile.ToString("N"), card.ToString("N"));
+            // The previous card payload must use a retained key other than the current default.
+            var oldPayload = WebEncoders.Base64UrlDecode(ciphertext);
+            var number = ((IPersistedDataProtector)protector).DangerousUnprotect(
+                oldPayload, ignoreRevocationErrors: false, out var requiresMigration, out var wasRevoked);
+            CryptographicOperations.ZeroMemory(number);
+            Assert.True(requiresMigration);
+            Assert.False(wasRevoked);
+        }
         using var next = await Client(restarted, account);
         using var response = await next.PostAsync(Route(profile, card), null, TestContext.Current.CancellationToken);
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.True(response.Headers.CacheControl?.NoStore);
         using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
         Assert.Equal("4111111111111111", json.RootElement.GetProperty("number").GetString());
+    }
+
+    [Fact]
+    public async Task Restart_with_a_replaced_matching_key_blocks_writes_but_keeps_existing_cards_readable()
+    {
+        using var keys = new TestKeyMaterial();
+        var token = TestContext.Current.CancellationToken;
+        var database = "PersonalFinance_UC001_Test_" + Guid.NewGuid().ToString("N");
+        Guid profile, card, account;
+        PaymentMethodRecord original;
+        await using (var first = new AccountTestHost { DatabaseName = database, UsePersistentKeys = true, Settings = keys.Settings })
+        {
+            var setup = await Setup(first);
+            using var client = setup.Client;
+            (profile, card, account) = (setup.Profile, setup.Card, setup.Account);
+            original = await first.WithDatabaseAsync(db => db.PaymentMethods.AsNoTracking().SingleAsync(row => row.Id == card, token));
+            first.DeleteDatabaseOnDispose = false;
+        }
+
+        var replacementSettings = new Dictionary<string, string?>(keys.Settings)
+        {
+            ["Cards:MatchingKey"] = Convert.ToBase64String(RandomNumberGenerator.GetBytes(32))
+        };
+        await using var restarted = new AccountTestHost { DatabaseName = database, UsePersistentKeys = true, Settings = replacementSettings };
+        await restarted.MigrateAsync();
+        using var next = await Client(restarted, account);
+        using var save = await next.PostAsJsonAsync($"/api/budget-profiles/{profile}/payment-methods", new { number = "4111-1111 1111 1111" }, token);
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, save.StatusCode);
+        Assert.True(save.Headers.CacheControl?.NoStore);
+        Assert.DoesNotContain("4111111111111111", await save.Content.ReadAsStringAsync(token));
+
+        using var reveal = await next.PostAsync(Route(profile, card), null, token);
+        Assert.Equal(HttpStatusCode.OK, reveal.StatusCode);
+        using var disclosed = JsonDocument.Parse(await reveal.Content.ReadAsStringAsync(token));
+        Assert.Equal("4111111111111111", disclosed.RootElement.GetProperty("number").GetString());
+
+        var persisted = await restarted.WithDatabaseAsync(db => db.PaymentMethods.AsNoTracking()
+            .SingleAsync(row => row.ProfileId == profile && row.Kind == "credit_card", token));
+        Assert.Equal(card, persisted.Id);
+        Assert.Equal(original.Version, persisted.Version);
+        Assert.Equal(original.NumberFingerprint, persisted.NumberFingerprint);
+        Assert.Equal(original.MatchingKeyId, persisted.MatchingKeyId);
+        Assert.Equal(original.ProtectedNumber, persisted.ProtectedNumber);
     }
 
     private static AccountTestHost NewHost() => new() { Settings = new() { ["Cards:MatchingKey"] = Convert.ToBase64String(new byte[32]) } };
