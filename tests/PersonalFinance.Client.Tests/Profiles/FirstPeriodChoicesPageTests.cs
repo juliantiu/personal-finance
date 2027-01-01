@@ -104,6 +104,82 @@ public sealed class FirstPeriodChoicesPageTests
     }
 
     [Fact]
+    public async Task Existing_period_conflict_requires_status_check_and_opens_the_period()
+    {
+        var profileId = Guid.NewGuid();
+        var periodId = Guid.NewGuid();
+        var handler = new ChoicesHandler((id, _) => Task.FromResult(Choices(id, "owner")),
+            _ => new HttpResponseMessage(HttpStatusCode.Conflict)
+            {
+                Content = JsonContent.Create(new { title = "A first budget period has already been created or is currently being created." })
+            }) { FirstPeriodId = periodId };
+        await using var context = CreateContext(handler, profileId);
+        var page = context.Render<App>();
+        page.WaitForAssertion(() => Assert.Contains("Save first budget period", page.Markup));
+        page.Find("input[aria-label='Select category Income']").Change(true);
+        page.Find("input[aria-label='Select subcategory Salary']").Change(true);
+
+        page.Find("button[type='submit']").Click();
+
+        page.WaitForAssertion(() => Assert.Contains("Check save status", page.Markup));
+        Assert.True(page.Find("button[type='submit']").HasAttribute("disabled"));
+        page.FindAll("button").Single(button => button.TextContent.Contains("Check save status", StringComparison.Ordinal)).Click();
+        page.WaitForAssertion(() => Assert.EndsWith($"/budget-profiles/{profileId}/periods/{periodId}",
+            context.Services.GetRequiredService<NavigationManager>().Uri));
+    }
+
+    [Fact]
+    public async Task Changed_selection_conflict_offers_refresh_while_preserving_matching_draft_values()
+    {
+        var profileId = Guid.NewGuid();
+        var handler = new ChoicesHandler((id, attempt) => Task.FromResult(Choices(id, "owner", childName:
+                attempt == 1 ? "Salary" : "Updated salary")),
+            _ => new HttpResponseMessage(HttpStatusCode.Conflict)
+            {
+                Content = JsonContent.Create(new { title = "Some choices changed or stopped tracking. Reload the available choices before saving again." })
+            });
+        await using var context = CreateContext(handler, profileId);
+        var page = context.Render<App>();
+        page.WaitForAssertion(() => Assert.Contains("Save first budget period", page.Markup));
+        page.Find("input[aria-label='Select category Income']").Change(true);
+        page.Find("input[aria-label='Select subcategory Salary']").Change(true);
+        page.Find("input[aria-label='Allocation for Salary']").Change("8.25");
+
+        page.Find("button[type='submit']").Click();
+
+        page.WaitForAssertion(() => Assert.Contains("Refresh available choices", page.Markup));
+        Assert.True(page.Find("button[type='submit']").HasAttribute("disabled"));
+        page.FindAll("button").Single(button => button.TextContent.Contains("Refresh available choices", StringComparison.Ordinal)).Click();
+        page.WaitForAssertion(() => Assert.Contains("Updated salary", page.Markup));
+        Assert.Equal("8.25", page.Find("input[aria-label='Allocation for Updated salary']").GetAttribute("value"));
+        Assert.False(page.Find("button[type='submit']").HasAttribute("disabled"));
+    }
+
+    [Fact]
+    public async Task Revoked_access_during_conflict_check_keeps_retry_blocked()
+    {
+        var profileId = Guid.NewGuid();
+        var handler = new ChoicesHandler((id, _) => Task.FromResult(Choices(id, "owner")),
+            _ => new HttpResponseMessage(HttpStatusCode.Conflict)
+            {
+                Content = JsonContent.Create(new { title = "A first budget period has already been created or is currently being created." })
+            }) { ProfileStatusCode = HttpStatusCode.NotFound };
+        await using var context = CreateContext(handler, profileId);
+        var page = context.Render<App>();
+        page.WaitForAssertion(() => Assert.Contains("Save first budget period", page.Markup));
+        page.Find("input[aria-label='Select category Income']").Change(true);
+        page.Find("input[aria-label='Select subcategory Salary']").Change(true);
+        page.Find("button[type='submit']").Click();
+        page.WaitForAssertion(() => Assert.Contains("Check save status", page.Markup));
+
+        page.FindAll("button").Single(button => button.TextContent.Contains("Check save status", StringComparison.Ordinal)).Click();
+
+        page.WaitForAssertion(() => Assert.Contains("profile is unavailable or access was removed", page.Markup));
+        Assert.True(page.Find("button[type='submit']").HasAttribute("disabled"));
+        Assert.Equal(1, handler.PostCount);
+    }
+
+    [Fact]
     public async Task Loading_empty_result_failure_and_retry_are_distinct()
     {
         var id = Guid.NewGuid();
@@ -232,6 +308,8 @@ public sealed class FirstPeriodChoicesPageTests
         public bool CredentialsIncluded { get; private set; }
         public string? PostedBody { get; private set; }
         public int PostCount { get; private set; }
+        public Guid? FirstPeriodId { get; init; }
+        public HttpStatusCode ProfileStatusCode { get; init; } = HttpStatusCode.OK;
 
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
@@ -249,10 +327,10 @@ public sealed class FirstPeriodChoicesPageTests
                 return postRespond?.Invoke(request) ?? new HttpResponseMessage(HttpStatusCode.BadRequest);
             }
             if (request.RequestUri.AbsolutePath.Trim('/').Split('/').Length == 3)
-                return new HttpResponseMessage(HttpStatusCode.OK)
+                return new HttpResponseMessage(ProfileStatusCode)
                 {
                     Content = JsonContent.Create(new PersonalFinance.Contracts.Profiles.ProfileDetailsResponse(
-                        Guid.Parse(request.RequestUri.Segments[^1].TrimEnd('/')), "Profile", "GBP", [], "owner", [], [], [], null))
+                        Guid.Parse(request.RequestUri.Segments[^1].TrimEnd('/')), "Profile", "GBP", [], "owner", [], [], [], FirstPeriodId))
                 };
             if (request.RequestUri.AbsolutePath.Contains("/periods/", StringComparison.Ordinal))
                 return new HttpResponseMessage(HttpStatusCode.OK)

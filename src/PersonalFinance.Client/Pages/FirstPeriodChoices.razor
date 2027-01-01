@@ -126,13 +126,23 @@
                         @foreach (var message in _validationMessages) { <li>@message</li> }
                     </ul>
                 }
-                <MudButton ButtonType="ButtonType.Submit" Variant="Variant.Filled" Color="Color.Primary" Disabled="@(_saving || _outcomeUncertain)">
+                @if (_choicesStale)
+                {
+                    <MudAlert Severity="Severity.Warning" Class="mb-3" role="alert">Available choices changed. Refresh them before saving; your draft will be kept where its items are still available.</MudAlert>
+                }
+                <MudButton ButtonType="ButtonType.Submit" Variant="Variant.Filled" Color="Color.Primary" Disabled="@(_saving || _outcomeUncertain || _choicesStale)">
                     @(_saving ? "Saving…" : "Save first budget period")
                 </MudButton>
                 @if (_outcomeUncertain)
                 {
                     <MudButton OnClick="CheckSaveStatusAsync" Disabled="_checkingOutcome" Variant="Variant.Outlined" Class="ml-2">
                         @(_checkingOutcome ? "Checking…" : "Check save status")
+                    </MudButton>
+                }
+                @if (_choicesStale)
+                {
+                    <MudButton OnClick="RefreshChoicesAsync" Disabled="_refreshingChoices" Variant="Variant.Outlined" Class="ml-2">
+                        @(_refreshingChoices ? "Refreshing…" : "Refresh available choices")
                     </MudButton>
                 }
             </form>
@@ -162,6 +172,8 @@
     private bool _unavailable;
     private bool _saving;
     private bool _checkingOutcome;
+    private bool _refreshingChoices;
+    private bool _choicesStale;
     private bool _outcomeUncertain;
     private string? _saveError;
     private readonly List<string> _validationMessages = [];
@@ -187,6 +199,7 @@
         _saveError = null;
         _validationMessages.Clear();
         _outcomeUncertain = false;
+        _choicesStale = false;
         var cancellationToken = requestCancellation.Token;
         try
         {
@@ -327,9 +340,23 @@
             }
             if (!response.IsSuccessStatusCode)
             {
-                _saveError = await ReadProblemTitleAsync(response,
+                var problemTitle = await ReadProblemTitleAsync(response,
                     "We couldn't save the period. Your draft is still available; review the latest choices before trying again.");
-                _outcomeUncertain = (int)response.StatusCode >= 500;
+                if (response.StatusCode == HttpStatusCode.Conflict && problemTitle.Contains("already been created", StringComparison.OrdinalIgnoreCase))
+                {
+                    _outcomeUncertain = true;
+                    _saveError = "A first period may already exist. Check the profile before trying again; your draft is still available.";
+                }
+                else if (response.StatusCode == HttpStatusCode.Conflict && problemTitle.Contains("choices changed", StringComparison.OrdinalIgnoreCase))
+                {
+                    _choicesStale = true;
+                    _saveError = problemTitle;
+                }
+                else
+                {
+                    _saveError = problemTitle;
+                    _outcomeUncertain = (int)response.StatusCode >= 500;
+                }
                 return;
             }
             var created = await response.Content.ReadFromJsonAsync<CreatedBudgetPeriodResponse>(cancellationToken: _lifetime.Token);
@@ -352,6 +379,68 @@
         finally
         {
             _saving = false;
+        }
+    }
+
+    private async Task RefreshChoicesAsync()
+    {
+        if (!_choicesStale || _refreshingChoices || _choices is null) return;
+        var previousChoices = _choices;
+        var selectedCategories = _selectedCategoryIds.ToHashSet();
+        var selectedSubcategories = _selectedSubcategoryIds.ToHashSet();
+        var allocationTexts = new Dictionary<Guid, string>(_allocationTexts);
+        var startDate = _startDate;
+        var endDate = _endDate;
+        _refreshingChoices = true;
+        _saveError = null;
+        try
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Get, $"api/budget-profiles/{ProfileId}/first-period-choices");
+            request.SetBrowserRequestCredentials(BrowserRequestCredentials.Include);
+            using var response = await Http.SendAsync(request, _lifetime.Token);
+            if (response.StatusCode == HttpStatusCode.Unauthorized)
+            {
+                Authentication.NotifySignedOut();
+                Navigation.NavigateTo($"/login?returnUrl={Uri.EscapeDataString($"/budget-profiles/{ProfileId}/first-period-choices")}", replace: true);
+                return;
+            }
+            if (response.StatusCode == HttpStatusCode.NotFound)
+            {
+                _unavailable = true;
+                _choices = null;
+                return;
+            }
+            response.EnsureSuccessStatusCode();
+            var refreshed = await response.Content.ReadFromJsonAsync<FirstPeriodChoicesResponse>(cancellationToken: _lifetime.Token)
+                ?? throw new JsonException("The first-period choices are missing.");
+            _choices = refreshed;
+            _selectedCategoryIds.Clear();
+            _selectedSubcategoryIds.Clear();
+            _allocationTexts.Clear();
+            foreach (var category in refreshed.Categories)
+            {
+                if (!selectedCategories.Contains(category.Id)) continue;
+                _selectedCategoryIds.Add(category.Id);
+                foreach (var subcategory in category.Subcategories)
+                {
+                    if (!selectedSubcategories.Contains(subcategory.Id)) continue;
+                    _selectedSubcategoryIds.Add(subcategory.Id);
+                    if (allocationTexts.TryGetValue(subcategory.Id, out var text)) _allocationTexts[subcategory.Id] = text;
+                }
+            }
+            _startDate = startDate;
+            _endDate = endDate;
+            _choicesStale = false;
+        }
+        catch (OperationCanceledException) when (_lifetime.IsCancellationRequested) { }
+        catch (Exception exception) when (exception is HttpRequestException or OperationCanceledException or JsonException)
+        {
+            _choices = previousChoices;
+            _saveError = "We couldn't refresh available choices. Your draft is still here; try refreshing again before saving.";
+        }
+        finally
+        {
+            _refreshingChoices = false;
         }
     }
 

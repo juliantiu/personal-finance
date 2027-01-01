@@ -1,6 +1,6 @@
 # UC-006 — Create the first budget period — Implementation plan
 
-Status: **Phases 1 and 2 complete. Phase 3 has not started.**
+Status: **Phases 1, 2, and 3 complete.**
 
 ## Sources and planning baseline
 
@@ -92,6 +92,8 @@ Within each phase, write a focused failing test for the next behavior, confirm t
 
 ### Phase 3 — Complete recovery and acceptance through the entry point
 
+**Status: Complete.** Recovery and full-flow evidence is recorded in [Phase 3 verification](verification-phase-3.md).
+
 - Close any remaining user-visible failure paths across candidate loading, form submission, profile navigation, session/access loss, stale item state, and uncertain POST outcomes. Preserve the draft and offer explicit recovery; never automatically repeat a potentially committed creation.
 - Verify the full UC-006 flow from profile entry through saved period availability, including category sums and Income expected allocation. Keep later-period copying and period editing out of scope.
 - Add only acceptance cases still missing from Phases 1–2 and record exact test/build/migration evidence in a phase verification document. Run relevant existing account/profile/navigation regressions.
@@ -111,7 +113,7 @@ Within each phase, write a focused failing test for the next behavior, confirm t
 
 ## Approval
 
-Phases 1 and 2 were separately reviewed, approved, implemented, and verified. This document does not authorize Phase 3; review and approve a concrete Phase 3 plan before implementation under the repository's `AGENTS.md` process.
+Phases 1, 2, and 3 were separately reviewed, approved, implemented, and verified under the repository's `AGENTS.md` process.
 
-Phase 1 verification is recorded in [verification-phase-1.md](verification-phase-1.md). Phase 2 verification is recorded in [verification-phase-2.md](verification-phase-2.md).
+Phases 1, 2, and 3 were separately reviewed and approved, implemented, and verified. Phase 1 evidence is in [verification-phase-1.md](verification-phase-1.md), Phase 2 evidence is in [verification-phase-2.md](verification-phase-2.md), and Phase 3 evidence is in [verification-phase-3.md](verification-phase-3.md).
 

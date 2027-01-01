@@ -65,17 +65,26 @@ public sealed class ProfileCategoriesBrowserTests
         await page.GetByLabel("Start date").FillAsync("2026-11-01");
         await page.GetByLabel("End date").FillAsync("2026-11-30");
         await page.GetByLabel("Allocation for Groceries").FillAsync("12.345");
-        var saved = page.WaitForResponseAsync(response => response.Url.EndsWith($"/api/budget-profiles/{profileId}/periods", StringComparison.Ordinal)
-            && response.Request.Method == "POST");
+        var persistedButResponseLost = false;
+        var createRequestCount = 0;
+        await page.RouteAsync("**/api/budget-profiles/*/periods", async route =>
+        {
+            createRequestCount++;
+            var response = await route.FetchAsync();
+            Assert.Equal(201, response.Status);
+            persistedButResponseLost = true;
+            await route.AbortAsync();
+        });
         await page.GetByRole(AriaRole.Button, new() { Name = "Save first budget period", Exact = true }).ClickAsync();
-        var saveResponse = await saved;
-        Assert.Equal(201, (int)saveResponse.Status);
-        var created = await saveResponse.JsonAsync() ?? throw new InvalidOperationException("The create response did not include a period identity.");
-        var periodId = Guid.Parse(created.GetProperty("periodId").GetString()!);
-        var periodUrl = browser.ClientUrl + $"/budget-profiles/{profileId}/periods/{periodId}";
-        await Expect(page).ToHaveURLAsync(periodUrl);
+        await Expect(page.GetByRole(AriaRole.Alert)).ToContainTextAsync("We couldn't confirm whether the period was saved");
+        Assert.True(persistedButResponseLost);
+        await page.UnrouteAsync("**/api/budget-profiles/*/periods");
+        await page.GetByRole(AriaRole.Button, new() { Name = "Check save status", Exact = true }).ClickAsync();
+        await Expect(page).ToHaveURLAsync(new System.Text.RegularExpressions.Regex($"/budget-profiles/{profileId}/periods/[0-9a-f-]+$"));
+        Assert.Equal(1, createRequestCount);
         await Expect(page.GetByText("Main currency: GBP", new() { Exact = true })).ToBeVisibleAsync();
         await Expect(page.GetByText("Groceries — 12.35 GBP", new() { Exact = true })).ToBeVisibleAsync();
+        var periodUrl = page.Url;
         await page.GetByRole(AriaRole.Link, new() { Name = "Back to profile", Exact = true }).ClickAsync();
         await Expect(page).ToHaveURLAsync(profileUrl);
         await Expect(page.GetByRole(AriaRole.Link, new() { Name = "Open first period", Exact = true })).ToBeVisibleAsync();
