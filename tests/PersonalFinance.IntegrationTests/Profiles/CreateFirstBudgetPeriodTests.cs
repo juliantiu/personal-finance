@@ -180,6 +180,48 @@ public sealed class CreateFirstBudgetPeriodTests
     }
 
     [Fact]
+    public async Task Rejected_antiforgery_and_expired_session_cannot_create_a_period()
+    {
+        await using var host = new AccountTestHost();
+        await host.MigrateAsync();
+        var ownerId = await AddAccount(host);
+        var profileId = Guid.NewGuid();
+        var categoryId = Guid.NewGuid();
+        var subcategoryId = Guid.NewGuid();
+        await host.WithDatabaseAsync(async db =>
+        {
+            db.BudgetProfiles.Add(new BudgetProfileRecord
+            { Id = profileId, OwnerAccountId = ownerId, Name = "Recovery", MainCurrencyCode = "GBP" });
+            db.Categories.Add(new CategoryRecord { Id = categoryId, ProfileId = profileId, Name = "Income", Kind = "income" });
+            db.Subcategories.Add(new SubcategoryRecord { Id = subcategoryId, CategoryId = categoryId, Name = "Salary" });
+            return await db.SaveChangesAsync(TestContext.Current.CancellationToken);
+        });
+        using var client = await ClientFor(host, ownerId);
+        var body = RequestBody(categoryId, subcategoryId, 10m);
+        client.DefaultRequestHeaders.Remove("X-CSRF-TOKEN");
+        client.DefaultRequestHeaders.Add("X-CSRF-TOKEN", "rejected-proof");
+        using var rejectedProof = await client.PostAsJsonAsync($"/api/budget-profiles/{profileId}/periods", body,
+            TestContext.Current.CancellationToken);
+        Assert.Equal(HttpStatusCode.BadRequest, rejectedProof.StatusCode);
+
+        await host.WithDatabaseAsync(async db =>
+        {
+            await db.BffSessions.Where(session => session.AccountId == ownerId)
+                .ExecuteUpdateAsync(update => update.SetProperty(session => session.ExpiresAt, DateTimeOffset.UtcNow.AddMinutes(-1)),
+                    TestContext.Current.CancellationToken);
+            return true;
+        });
+        using var expiredSession = await client.PostAsJsonAsync($"/api/budget-profiles/{profileId}/periods", body,
+            TestContext.Current.CancellationToken);
+        Assert.Equal(HttpStatusCode.Unauthorized, expiredSession.StatusCode);
+        await host.WithDatabaseAsync(async db =>
+        {
+            Assert.Empty(await db.BudgetPeriods.ToListAsync(TestContext.Current.CancellationToken));
+            return true;
+        });
+    }
+
+    [Fact]
     public async Task Incremental_period_migration_preserves_existing_account_and_profile_rows()
     {
         await using var host = new AccountTestHost();
